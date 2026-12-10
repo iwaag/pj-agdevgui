@@ -1,0 +1,40 @@
+# Workflow definition (ag.workflow.v2). Edit here or in the workflow editor.
+schema: ag.workflow.v2
+id: change
+name: Change the editor
+intent: |-
+  Make one change to the workflow editor's page or embeddable graph that a person asked for,
+  check it against the running WFE in a browser, deploy it, and show the person the served result.
+serves:
+  when: "One change to the workflow editor's page or embeddable graph (a view, card, interaction or wording), checked in a browser and deployed."
+documentation:
+  policy: custom
+  plan: false
+  reports: false
+  final: true
+execution:
+  agent: agdevgui-agent
+  profile: sonnet
+  guides: []
+repositories:
+  project: {path: ., access: editable}
+nodes:
+  change:
+    type: do
+    name: Change and check
+    description: |-
+      Change the editor, run npm run build in editor/, look at the changed view with npm run preview
+      against the running WFE, and keep the screenshots that show the change.
+  result:
+    fragment: confirm
+    with:
+      check:
+        name: Deploy
+        description: |-
+          Commit, deploy that commit with scripts/deploy.sh, and confirm with scripts/deploy.sh status
+          that it is the current release.
+      confirm:
+        name: Show the person
+        description: Tell the person what changed and where to look; take their view.
+edges:
+  - {from: change, to: result}
