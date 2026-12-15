@@ -16,6 +16,7 @@ import {
 import { ID_PATTERN, INSTANCE_ID, NODE_PATTERN, PROFILE_PATTERN, normalizeRepoPath, type Edge } from './model.ts'
 import { WORKFLOW_TALK } from './workflowTalk.ts'
 import type { Disposition, ReservedPoint, ReviewObligation, RunCycle } from './cycle.ts'
+import { validAssignment as validWaitAssignment, type Assignment as WaitAssignment } from './assignment.ts'
 import {
   DELEGATION_ID, DISPOSITIONS, EVENT_TYPES, WAKING, isOpenDelegation, latestResult, openRevision, owedAnswers, owedText, parentMove, pendingEvents, questionEvent,
   type ChildRef, type Delegation, type DelegationEvent, type DelegationRevision, type DelegationTarget, type ResultManifest, type TransportRef,
@@ -37,7 +38,8 @@ export const runFolder = (r: RunRef) => `${RUNS_ROOT}/${r.workflow}/${r.run}`
 // (double_layer_network p2). `path` is relative to the run's tree.
 export const isFrozenRunFile = (r: RunRef, path: string) => {
   const p = path.replace(/^\.\//, '').replace(/\/$/, ''), dir = runFolder(r)
-  return p.startsWith(`${dir}/definition/`) || p === `${dir}/context/node-catalog.json`
+  // p9: a recorded output's manifest is the coordinator's too: an upload may carry it back unchanged, never alter it.
+  return p.startsWith(`${dir}/definition/`) || p === `${dir}/context/node-catalog.json` || /^outputs\/o[0-9]+\.json$/.test(p.slice(dir.length + 1))
 }
 export const RUN_ID = /^run-[a-z0-9][a-z0-9_.-]{0,59}$/
 // update_from_parent p2: a new run's id carries the installation, `run-<slug>-NNN` (`run-b-014`), numbered
@@ -114,7 +116,7 @@ export interface RunInput {
   // each as it was at the attached commit: the file in the run folder
   // (attachments/<id>@<commit12>.md) is that revision's text. Files a
   // message carried (p19, docs/message-files.md) are named by occurrence;
-  // their bytes stay on the share (wfe conversation fetch). Braindumps of the
+  // their bytes stay on the share (agdev core conversation fetch). Braindumps of the
   // catalog cited with the words (user_catalog p4): each as it was at the
   // cited commit, with its review and the projects grounded on it
   // (attachments/braindump-<path>@<commit12>.md).
@@ -133,6 +135,11 @@ export interface RunInput {
   // frozen with the request. Every delegation of the run carries it on (`via`); the run's own profile is the
   // task's for its project, else the task's default, before its workflow's (a person's resume choice still wins).
   assignment?: RunAssignment
+  // agdev_core_redesign p12 (docs/runs.md *Choosing a run's profile*): the execution profile the creator chose
+  // for this run alone, frozen with the request. Never carried to delegations or hand-backs; it comes after a
+  // person's resume choice and before the task's assignment. `by`/`at` are the recorded operation's actor and
+  // time, `via` the delegation UID when a dispatch made the run.
+  runProfile?: RunProfileChoice
   // situation_aware_workflow p1 (docs/cycles.md): the cycle of a long task this run serves, frozen when signaller
   // claimed it (task, cycle, pinned manifest, the review policy then). Absent: one-off work. Carried by every local
   // delegation and hand-back (`via`); a retry or resume reads this frozen copy.
@@ -142,6 +149,26 @@ export interface RunInput {
 export interface RunAssignment { task: string; profiles: { default?: string; projects?: Record<string, string> }; by: string; at: string; via?: string }
 
 const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+
+// agdev_core_redesign p12: one run's own profile choice (input.runProfile).
+export interface RunProfileChoice { name: string; by: string; at: string; via?: string }
+// An explicit profile name, checked with the same syntax an assignment uses. Throws on an empty or malformed value.
+export function validRunProfileName(v: unknown): string {
+  if (typeof v !== 'string' || !v.trim()) throw new Error('a run profile is a profile name; omit it to keep the defaults')
+  const name = v.trim()
+  if (!PROFILE_NAME.test(name)) throw new Error(`"${name}" is not a profile name (1–64 of A-Z a-z 0-9 . _ -, starting with a letter or digit)`)
+  return name
+}
+export function validRunProfile(v: unknown): RunProfileChoice {
+  const o = (v ?? {}) as Partial<RunProfileChoice>
+  return { name: validRunProfileName(o.name), by: typeof o.by === 'string' && o.by.trim() ? o.by.trim() : 'unknown', at: typeof o.at === 'string' && o.at ? o.at : new Date().toISOString(), ...(typeof o.via === 'string' && o.via ? { via: o.via } : {}) }
+}
+// The conflict a repeated receipt meets when its choice differs from the saved one (absence included); null when the same.
+export function runProfileConflict(saved: string | null | undefined, incoming: string | null | undefined, what: string): string | null {
+  const a = saved || null, b = incoming || null
+  if (a === b) return null
+  return `${what} was recorded with ${a ? `run profile "${a}"` : 'no run profile (the defaults)'}, and is now repeated with ${b ? `"${b}"` : 'none'}; nothing was changed. Repeat it with the recorded choice, or make a new request for a different one.`
+}
 // A request's assignment, checked: a task id and at least one profile name.
 export function validAssignment(a: unknown): RunAssignment {
   const o = (a ?? {}) as Partial<RunAssignment>
@@ -165,6 +192,32 @@ export function validAssignment(a: unknown): RunAssignment {
 export function assignedProfile(a: RunAssignment | undefined, project: string | undefined): string | null {
   if (!a) return null
   return (project ? a.profiles.projects?.[project] : undefined) ?? a.profiles.default ?? null
+}
+
+// agdev_core_redesign p12: what was asked for this run's profile, and what its latest attempt actually ran on.
+export interface ProfileFacts {
+  requested: RunProfileChoice | null // input.runProfile
+  task: { task: string; profile: string | null; via?: string } | null // the assignment's profile for this project (else its default)
+  resumed: { name: string; seq: number; by: string } | null
+  latest: { attempt: string; profile: string | null; profileFrom: string | null } | null // null: no attempt has begun
+}
+export function profileFacts(rec: Pick<RunRecord, 'input' | 'project' | 'history'> & { control?: { profile?: { name?: string | null; seq: number; by: string } | null } }): ProfileFacts {
+  const a = rec.input.assignment
+  const begin = [...(rec.history ?? [])].reverse().find(h => h.op === 'attempt.begin') as { attempt?: string; settings?: AttemptSettings } | undefined
+  const r = rec.control?.profile
+  return {
+    requested: rec.input.runProfile ?? null,
+    task: a ? { task: a.task, profile: assignedProfile(a, rec.project), ...(a.via ? { via: a.via } : {}) } : null,
+    resumed: r?.name ? { name: r.name, seq: r.seq, by: r.by } : null,
+    latest: begin ? { attempt: begin.attempt ?? '?', profile: begin.settings?.profile ?? null, profileFrom: begin.settings?.profileFrom ?? null } : null,
+  }
+}
+export function profileLines(f: ProfileFacts): string[] {
+  const out: string[] = []
+  if (f.requested) out.push(`Run profile requested: ${f.requested.name} (by ${f.requested.by} at ${f.requested.at}${f.requested.via ? `, delegation ${f.requested.via}` : ''})`)
+  if (f.resumed) out.push(`Profile chosen on resume: ${f.resumed.name} (seq ${f.resumed.seq} by ${f.resumed.by}; comes first)`)
+  out.push(f.latest ? `Latest attempt ${f.latest.attempt}: profile ${f.latest.profile ?? '(host default)'}${f.latest.profileFrom ? ` from ${f.latest.profileFrom}` : ' (source not recorded)'}` : `Latest attempt: none has begun${f.requested ? '' : ' (the task, workflow or host default will apply)'}`)
+  return out
 }
 
 export function requestFrom(input: Pick<RunInput, 'kind' | 'from'>): 'person' | 'agent' {
@@ -280,7 +333,7 @@ export function unverifiedSession(s: Pick<RunState, 'sessions'>): SessionRecord 
   return cur && cur.policy === 'run' && cur.mismatch ? cur : null
 }
 export const unverifiedReason = (cur: SessionRecord, run = '<run>') =>
-  `session ${cur.id} is unverified: the harness reported ${cur.attached ?? '(another id)'} instead${cur.attachedIn ? ` in attempt ${cur.attachedIn}` : ''}, so that attempt was stopped. The run does not continue in that conversation: look at the run and what the attempt did, then retire the session (wfe run session ${run} --retire --reason "<what you found>"); the next attempt starts a new session from the records`
+  `session ${cur.id} is unverified: the harness reported ${cur.attached ?? '(another id)'} instead${cur.attachedIn ? ` in attempt ${cur.attachedIn}` : ''}, so that attempt was stopped. The run does not continue in that conversation: look at the run and what the attempt did, then retire the session (agdev core run session ${run} --retire --reason "<what you found>"); the next attempt starts a new session from the records`
 export interface BundleEntry {
   file: string // run-relative, definition/<id>.yaml
   source: string // project-relative file it was copied from
@@ -485,7 +538,7 @@ export interface Question {
   handBack?: ChoiceTarget // workflow_oriented p3: the service's question whether the request belongs there (answers: there | here)
 }
 // workflow_oriented p3 (docs/runs.md *Choice and hand-back*): whether this workflow serves the
-// request or another does, as the executing agent recorded it (`wfe run choice`). `other` asks the
+// request or another does, as the executing agent recorded it (`agdev core run choice`). `other` asks the
 // requester (`question`); `kept` is their answer *here*, `handedBack` their answer *there*.
 export interface ChoiceTarget { project: string; workflow: string }
 export interface Choice {
@@ -560,8 +613,8 @@ export interface DefinitionCheck { revision: string; state: 'valid' | 'invalid' 
 
 export function definitionLine(c: DefinitionCheck): string {
   const invalid = c.findings.filter(f => f.state === 'invalid')
-  if (c.state === 'invalid') return `A workflow this run changed cannot run: ${invalid.map(f => `${f.file}: ${f.issues?.join('; ') ?? 'invalid'}`).join(' · ')}. It is on the default branch at ${c.revision.slice(0, 10)} and stays NOT READY until corrected (wfe delegate targets).`
-  if (c.state === 'incomplete') return `The workflows this run changed could not be fully checked (${c.detail ?? 'unknown'}): ${c.findings.map(f => f.file).join(', ')}. That is no verdict on them; wfe delegate targets shows their readiness.`
+  if (c.state === 'invalid') return `A workflow this run changed cannot run: ${invalid.map(f => `${f.file}: ${f.issues?.join('; ') ?? 'invalid'}`).join(' · ')}. It is on the default branch at ${c.revision.slice(0, 10)} and stays NOT READY until corrected (agdev core delegate targets).`
+  if (c.state === 'incomplete') return `The workflows this run changed could not be fully checked (${c.detail ?? 'unknown'}): ${c.findings.map(f => f.file).join(', ')}. That is no verdict on them; agdev core delegate targets shows their readiness.`
   return `The workflows this run changed validate at ${c.revision.slice(0, 10)}: ${c.findings.map(f => f.file).join(', ')}.`
 }
 export interface Decision {
@@ -752,7 +805,7 @@ export interface RunState {
   reviews?: Record<string, ReviewRound> // present once the first human review round is prepared (p17, docs/reviews.md)
   lookedOver?: LookedOver[] // present once the person first looked it over together with others (expo p2)
   standing?: Standing // present while the run is (or was) a conversation's standing conductor (p18)
-  choice?: Choice // workflow_oriented p3: the latest choice recorded (wfe run choice)
+  choice?: Choice // workflow_oriented p3: the latest choice recorded (agdev core run choice)
   handedBack?: HandedBack // workflow_oriented p3: handed back to another workflow (with `cancelled` set: nothing executes it again)
   artifacts: Artifact[]
   decisions: Decision[]
@@ -811,7 +864,7 @@ export type OpInput =
   | { op: 'run.assign'; node: string; reason: string }
   // node, heads (doer p2): under scope node, the node the core began the attempt for (null: none) and the
   // run branches' heads at its beginning (the start of its commit range).
-  | { op: 'attempt.begin'; attempt: string; reason: string; backend?: string; settings?: AttemptSettings; node?: string | null; heads?: AttemptHead[] }
+  | { op: 'attempt.begin'; attempt: string; reason: string; backend?: string; settings?: AttemptSettings; node?: string | null; heads?: AttemptHead[]; keepsProfileFrom?: true }
   // `waits` (project_migration p8): ready work beside a wait is left for the
   // attempt the wait's answer starts. Absent on entries written before, which
   // replay as they were decided.
@@ -856,7 +909,7 @@ export type OpInput =
   // p10 (docs/delegation.md). The parent agent's: dispatch, take-up, answer,
   // instruct, dispose. The system's: bind (the child the intake created
   // from the request post) and event (a fact of the child relayed).
-  | { op: 'delegation.dispatch'; delegation: string; uid: string; node: string; target: DelegationTarget; request?: DocumentEvidence; original?: DocumentEvidence; onBehalfOf?: string; predecessor?: string; targetDigest?: string; delivery?: 'direct' }
+  | { op: 'delegation.dispatch'; delegation: string; uid: string; node: string; target: DelegationTarget; request?: DocumentEvidence; original?: DocumentEvidence; onBehalfOf?: string; predecessor?: string; targetDigest?: string; delivery?: 'direct'; runProfile?: string }
   | { op: 'delegation.bind'; delegation: string; child: ChildRef; transport: TransportRef }
   | { op: 'delegation.event'; delegation: string; event: Omit<DelegationEvent, 'n' | 'at' | 'seq' | 'during' | 'wakes' | 'takenUp'> }
   | { op: 'delegation.take-up'; delegation: string; events: number[]; notices?: 'wait' | 'owed' }
@@ -880,7 +933,8 @@ export type OpInput =
   // p17 (docs/reviews.md): a human review round. prepare and take-up are the
   // run's agent's (its attempt); start and decide the person's (or an
   // identified actor's); serve and cleanup what WFE's host observed.
-  | { op: 'review.prepare'; review: string; uid: string; node: string; summary: string; subjects?: Omit<ReviewSubject, 'n'>[]; reviewer?: string; previous?: string; drafts?: { path: string; sha256: string; bytes: number; id?: string; kind?: 'workflow' | 'fragment' }[]; trial?: string }
+  | { op: 'review.reassign'; review: string; to: string; because: string; evidence?: string[]; expectState?: string; expectSeq?: number; assignment?: unknown }
+  | { op: 'review.prepare'; review: string; uid: string; node: string; summary: string; subjects?: Omit<ReviewSubject, 'n'>[]; reviewer?: string; assignment?: unknown; previous?: string; drafts?: { path: string; sha256: string; bytes: number; id?: string; kind?: 'workflow' | 'fragment' }[]; trial?: string }
   | { op: 'review.start'; review: string }
   | { op: 'review.serve'; review: string; start: number; subjects: Omit<SubjectServing, 'at' | 'start'>[] }
   | { op: 'review.decide'; review: string; outcome: string; feedback?: string; revisions?: string[]; synthetic?: boolean; because?: BecauseRef }
@@ -939,7 +993,7 @@ export const OPS = ['run.create', 'node.start', 'node.progress', 'node.wait', 'n
   'attempt.begin', 'attempt.end', 'run.stop', 'run.resume', 'presentation.register', 'presentation.observe', 'run.adjust', 'run.record-done', 'run.integrate', 'run.relocate', 'run.rename-project', 'run.assign', 'run.recover', 'run.handoff', 'attempt.session', 'attempt.context', 'session.retire',
   'delegation.dispatch', 'delegation.bind', 'delegation.event', 'delegation.take-up', 'delegation.answer', 'delegation.instruct', 'delegation.dispose',
   'delegation.revise', 'delegation.attribute', 'delegation.reroute', 'correction.receive', 'correction.take-up', 'presentation.retain',
-  'review.prepare', 'review.start', 'review.serve', 'review.decide', 'review.cleanup', 'review.take-up', 'run.look-over', 'review.condition', 'cycle.reserve', 'delivery.require',
+  'review.prepare', 'review.start', 'review.serve', 'review.decide', 'review.cleanup', 'review.take-up', 'run.look-over', 'review.condition', 'cycle.reserve', 'delivery.require', 'review.reassign',
   'standing.establish', 'standing.facilitate', 'standing.suspend', 'standing.close', 'standing.reopen', 'standing.release',
   'input.select', 'input.observe', 'output.publish', 'output.observe'] as const
 // The executor's own reports. While an attempt is open they must carry its
@@ -1111,7 +1165,7 @@ export function orderCheck(s: Pick<RunState, 'nodes'>, graph: RunGraph, input: {
   if (!open.length) return
   const words = open.map(p => `${p} (${s.nodes[p]?.state ?? 'not in the run'})`).join(', ')
   const r = run ?? '<run>'
-  fail('order', `${id} cannot ${input.op === 'node.start' ? 'start' : 'complete'}: it follows ${words}, not completed yet. Finish ${open.length === 1 ? 'it' : 'them'} first (wfe run start/complete ${r} ${open[0]}). If this run's work really goes in another order, change the edges with a reason: wfe run adjust ${r} --definition <file> --reason <why> (the run view shows the revision), or drop a node with wfe run cancel ${r} <node>.`)
+  fail('order', `${id} cannot ${input.op === 'node.start' ? 'start' : 'complete'}: it follows ${words}, not completed yet. Finish ${open.length === 1 ? 'it' : 'them'} first (agdev core run start/complete ${r} ${open[0]}). If this run's work really goes in another order, change the edges with a reason: agdev core run adjust ${r} --definition <file> --reason <why> (the run view shows the revision), or drop a node with agdev core run cancel ${r} <node>.`)
 }
 
 // workflow_oriented p3 (docs/runs.md *Choice and hand-back*), new entries only: while a hand-back
@@ -1124,7 +1178,7 @@ export function choiceCheck(s: Pick<RunState, 'nodes' | 'questions'> & Partial<P
   if (!id || !s.nodes[id]) return
   const open = openHandBack(s)
   if (input.op === 'node.start' && open && s.nodes[id].state !== 'waiting') fail('choice-open', `${id} cannot start: question ${open.id} asks ${open.to} whether this request belongs in ${open.handBack!.project}/${open.handBack!.workflow}. Nothing starts until they answer (there: the request is made there and this run ends; here: it goes on). End your turn here.`)
-  if (input.op === 'node.complete' && graph.nodes[id]?.type === WORKFLOW_TALK && !s.choice) fail('choice-missing', `${id} cannot complete before the run records which workflow serves this request (wfe workflows <project> says which serves what): wfe run choice ${run} --here --because "<the workflows you considered, and why this one>", or wfe run choice ${run} --other <workflow>|<project>/<workflow> --because "<why that one serves it>" — the service then asks the requester, whose choice it is.`)
+  if (input.op === 'node.complete' && graph.nodes[id]?.type === WORKFLOW_TALK && !s.choice) fail('choice-missing', `${id} cannot complete before the run records which workflow serves this request (agdev core workflows <project> says which serves what): agdev core run choice ${run} --here --because "<the workflows you considered, and why this one>", or agdev core run choice ${run} --other <workflow>|<project>/<workflow> --because "<why that one serves it>" — the service then asks the requester, whose choice it is.`)
 }
 
 // An unaddressed correction (fix6) keeps a run whose nodes are all done
@@ -1482,15 +1536,15 @@ export function definitionMeaningBrief(r: { workflow: string; run: string; defin
   if (groups.length) out.push('', `Groups of this run's definition. A list's members are its work in order; the order creates no dependency, and the example count does not fix the item count:`,
     ...groups.map(([id, g]) => `- ${id} "${g.name}" (${g.kind}, ${g.cardinality}): ${g.members.join(', ') || '(no items)'}${g.description.trim() ? `. ${g.description.trim().split('\n').join(' ')}` : ''}`))
   const examples = r.execution.examples ?? []
-  if (examples.length) out.push('', `Examples not yet specialized: ${examples.join(', ')}. Each is a model for concrete work, not a task: it cannot be started, and the run is not finished while it stands. Choose the concrete work and its count from the request and the group's description, then replace the examples in one revision, before performing that work (wfe run help specialize).`)
+  if (examples.length) out.push('', `Examples not yet specialized: ${examples.join(', ')}. Each is a model for concrete work, not a task: it cannot be started, and the run is not finished while it stands. Choose the concrete work and its count from the request and the group's description, then replace the examples in one revision, before performing that work (agdev core run help specialize).`)
   const concrete = expectationStates(r)
   const models = Object.entries(eff.nodes).filter(([, n]) => n.example && n.expectations?.length)
   const says = (key: string, x: { strength?: string; note?: string }) => `${eff.meanings?.[key]?.label ?? key} (${key}), ${x.strength ?? 'preferred'}${eff.meanings?.[key] ? `: ${eff.meanings[key].meaning}` : ''}${x.note ? ` Note: ${x.note}` : ''}`
-  if (concrete.length || models.length) out.push('', `What the author expects of results. Preferred: prioritize it; explain a different choice and what you delivered instead. Required: a condition of a satisfactory result; when it is not met it stays visible as unmet. A key states an intent and establishes nothing: say what actually holds with wfe run expectation (wfe run help expectation); a statement left unmade reads as unverified. Hosts and storage endpoints are environment facts from your context.`,
+  if (concrete.length || models.length) out.push('', `What the author expects of results. Preferred: prioritize it; explain a different choice and what you delivered instead. Required: a condition of a satisfactory result; when it is not met it stays visible as unmet. A key states an intent and establishes nothing: say what actually holds with agdev core run expectation (agdev core run help expectation); a statement left unmade reads as unverified. Hosts and storage endpoints are environment facts from your context.`,
     ...concrete.map(x => `- ${x.node}: ${says(x.key, x)} [${assessmentWords(x)}]`),
     ...models.flatMap(([id, n]) => (n.expectations ?? []).map(x => `- ${id} (example; carry it onto what replaces it): ${says(x.key, x)}`)))
   const pointed = Object.entries(eff.nodes).filter(([, n]) => n.knowledge?.length)
-  if (pointed.length) out.push('', `Knowledge the author pointed at on nodes. A reference, not a requirement: use, adapt or reject it, or use something else (wfe run help knowledge). wfe knowledge show <id> --rev <commit> reads what was selected; wfe knowledge list --category <c> shows candidates for a category. Selecting does not show that anything was read. A reader sees these beside what you state: when you settle on a finding for a node, or find that a selected one does not fit, change the node's knowledge with a reason, and say what you did in your report's knowledge-decisions block. Silence reads as nothing recorded (knowledge-choice/run-001 chose findings and left the node empty; knowledge-contrast/run-001 passed over a selection without a word).`,
+  if (pointed.length) out.push('', `Knowledge the author pointed at on nodes. A reference, not a requirement: use, adapt or reject it, or use something else (agdev core run help knowledge). agdev core knowledge show <id> --rev <commit> reads what was selected; agdev core knowledge list --category <c> shows candidates for a category. Selecting does not show that anything was read. A reader sees these beside what you state: when you settle on a finding for a node, or find that a selected one does not fit, change the node's knowledge with a reason, and say what you did in your report's knowledge-decisions block. Silence reads as nothing recorded (knowledge-choice/run-001 chose findings and left the node empty; knowledge-contrast/run-001 passed over a selection without a word).`,
     ...pointed.flatMap(([id, n]) => n.knowledge!.map(a => `- ${id}${n.example ? ' (example; carry the intent onto what replaces it)' : ''}: ${a.category ?? 'no category'}${a.note ? ` (${a.note})` : ''}: ${a.findings?.length ? a.findings.map(f => `${f.id}@${f.commit.slice(0, 10)}${f.title ? ` "${f.title}"` : ''}`).join(', ') : 'nothing selected'}`)))
   return out
 }
@@ -1549,7 +1603,7 @@ export const assessmentWords = (x: Pick<ExpectationState, 'strength' | 'status'>
 // A registered presentation's manifest (p7): computed by the file layer;
 // here only its shape and that every path lies in the presentation's folder.
 function manifestOf(v: unknown, folder: string): PresentationManifest {
-  if (!isObj(v)) return fail('presentation-missing', 'a presentation needs the manifest the file layer writes (wfe present register copies the files first)')
+  if (!isObj(v)) return fail('presentation-missing', 'a presentation needs the manifest the file layer writes (agdev core present register copies the files first)')
   const m = v as Record<string, unknown>
   if (typeof m.revision !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(m.revision)) fail('shape', 'the manifest revision must be sha256:<64 hex digits>')
   if (!Array.isArray(m.files) || !m.files.length) fail('shape', 'the manifest lists no files')
@@ -1596,7 +1650,7 @@ function manifestShape(v: unknown): ResultManifest {
   }
 }
 
-function attemptSettings(v: unknown): AttemptSettings {
+function attemptSettings(v: unknown, keepFrom = false): AttemptSettings {
   if (!isObj(v)) return fail('shape', 'attempt settings must be an object')
   const o = v as Record<string, unknown>
   const hash = (h: unknown, what: string) => (typeof h === 'string' && /^[0-9a-f]{64}$/.test(h) ? h : fail('shape', `${what}: sha256 must be 64 hex digits`))
@@ -1649,7 +1703,10 @@ function attemptSettings(v: unknown): AttemptSettings {
     if (!isObj(m) || typeof m.id !== 'string' || !m.id) fail('shape', 'settings.method must be {id, sha256}')
     method = { id: m.id as string, sha256: hash(m.sha256, 'settings.method') }
   }
-  return { agent: text(o.agent, 'settings.agent'), profile: optText(o.profile, 'settings.profile') || null, backend: optText(o.backend, 'settings.backend') || null, contract, ...(guides ? { guides } : {}), ...(context ? { context } : {}), ...(catalog ? { catalog } : {}), ...(session ? { session } : {}), ...(method ? { method } : {}) }
+  // agdev_core_redesign p12: where the profile came from, kept for begins that say so (older ones dropped it, and
+  // their stored states omit it).
+  const profileFrom = keepFrom && typeof o.profileFrom === 'string' && o.profileFrom ? o.profileFrom : undefined
+  return { agent: text(o.agent, 'settings.agent'), profile: optText(o.profile, 'settings.profile') || null, ...(profileFrom ? { profileFrom } : {}), backend: optText(o.backend, 'settings.backend') || null, contract, ...(guides ? { guides } : {}), ...(context ? { context } : {}), ...(catalog ? { catalog } : {}), ...(session ? { session } : {}), ...(method ? { method } : {}) }
 }
 
 function emptyNode(): NodeRecord {
@@ -1683,6 +1740,11 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
     if (e.executor?.lane !== undefined && (typeof e.executor.lane !== 'string' || !NODE_PATTERN.test(e.executor.lane))) fail('shape', `executor.lane "${String(e.executor.lane)}" must match ${NODE_PATTERN.source}`)
     if (e.executor?.placed !== undefined && !['request', 'workflow', 'project', 'default'].includes(String(e.executor.placed))) fail('shape', `executor.placed "${String(e.executor.placed)}" is request, workflow, project or default`)
     if (e.input?.source !== undefined) sourceOf(e.input.source) // checked, recorded as given
+    if (e.input?.runProfile !== undefined) {
+      const c = e.input.runProfile as unknown as Record<string, unknown>
+      if (!isObj(c) || typeof c.by !== 'string' || !c.by || typeof c.at !== 'string' || !c.at || (c.via !== undefined && typeof c.via !== 'string')) fail('shape', 'input.runProfile is {name, by, at, via?}')
+      try { validRunProfileName(c.name) } catch (x) { fail('shape', `input.runProfile: ${(x as Error).message}`) }
+    }
     if (e.input?.references !== undefined) {
       if (!Array.isArray(e.input.references)) fail('shape', 'input.references must be a list')
       for (const r of e.input.references) if (!isObj(r) || typeof r.ref !== 'string' || parseRef(r.ref)?.ref !== r.ref) fail('shape', `input reference "${String((r as { ref?: unknown })?.ref)}" is not a shared:// reference`)
@@ -1723,7 +1785,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
   // An example (improve_wfnode p1) is resolved by a revision. Performing it
   // is a semantic error, not something a person's permission could allow.
   const concrete = (id: string, what: string) => {
-    if (graph.nodes[id]?.example) fail('example-not-executable', `"${id}" is an example, a model for concrete work; it cannot be ${what}. Replace it with the concrete work through wfe run adjust (wfe run help specialize), then perform that`)
+    if (graph.nodes[id]?.example) fail('example-not-executable', `"${id}" is an example, a model for concrete work; it cannot be ${what}. Replace it with the concrete work through agdev core run adjust (agdev core run help specialize), then perform that`)
   }
   const move = (id: string, to: NodeState) => {
     const n = s.nodes[id]
@@ -1899,7 +1961,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       concrete(e.node, 'cancelled')
       if (n.state === 'completed' || n.state === 'cancelled') fail('state', `node "${e.node}" is ${n.state}; it cannot be cancelled`)
       // doer p2: a scoped attempt never cancels a node a person answers.
-      if (scopedHere && PERSON_NODE_TYPES.includes(graph.nodes[e.node]?.type ?? '')) fail('method-scope', `${e.node} is a ${graph.nodes[e.node]!.type} a person answers: an attempt of one node does not cancel it. Ask the person (wfe run ask … --node ${e.node}) and wait, or fail it with the reason (wfe run fail)`)
+      if (scopedHere && PERSON_NODE_TYPES.includes(graph.nodes[e.node]?.type ?? '')) fail('method-scope', `${e.node} is a ${graph.nodes[e.node]!.type} a person answers: an attempt of one node does not cancel it. Ask the person (agdev core run ask … --node ${e.node}) and wait, or fail it with the reason (agdev core run fail)`)
       n.cancellation = { reason: text(e.reason, 'the reason'), at, by }
       n.wait = null; n.ended = at
       move(e.node, 'cancelled')
@@ -1938,7 +2000,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
         if (e.presentation !== undefined) {
           const p = s.presentations?.[e.presentation]
           if (!p) fail('presentation-unknown', `presentation "${e.presentation}" does not exist in this run`)
-          if (p!.state !== 'available') fail('presentation-unavailable', `presentation ${p!.id} is ${p!.state}; ask about it once it is served (wfe present start)`)
+          if (p!.state !== 'available') fail('presentation-unavailable', `presentation ${p!.id} is ${p!.state}; ask about it once it is served (agdev core present start)`)
           const same = p!.files.every(f => q.subject!.some(x => x.path === f.path && x.sha256 === f.sha256))
           if (!same) fail('presentation-changed', `the files of presentation ${p!.id} differ from its manifest; register the result again`)
           q.presentation = { id: p!.id, revision: p!.revision }
@@ -2079,7 +2141,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
         // The question waits from the node the run is at (its consultation first): the run then waits without a slot.
         const running = Object.keys(s.nodes).filter(n => s.nodes[n].state === 'running')
         const at_ = running.find(n => graph.nodes[n]?.type === WORKFLOW_TALK) ?? running[0]
-        if (!at_) fail('state', 'no node is running: start the node you are at (wfe run start <run> <node>), then record the choice from it')
+        if (!at_) fail('state', 'no node is running: start the node you are at (agdev core run start <run> <node>), then record the choice from it')
         const q: Question = { id, node: at_, text: qv.text as string, to: qv.to as string, askedBy: by, asked: at, answers: [], takenUp: null, withdrawn: null, handBack: target }
         s.nodes[at_].wait = { reason: `question ${id}: hand back to ${target.project}/${target.workflow}?`, holder: q.to, on: { question: id } }
         move(at_, 'waiting')
@@ -2128,7 +2190,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       if (ctl.hold) fail('held', `the run is held (${ctl.hold.kind}: ${ctl.hold.reason}); a person resumes it first (run.resume)`)
       if (ctl.stop) fail('held', 'a stop was requested; nothing begins until it is confirmed and the run is resumed')
       ctl.attempt = { id: e.attempt, reason: text(e.reason, 'the reason'), began: at, backend: optText(e.backend, 'backend') || null }
-      if (e.settings !== undefined) ctl.attempt.settings = attemptSettings(e.settings)
+      if (e.settings !== undefined) ctl.attempt.settings = attemptSettings(e.settings, e.keepsProfileFrom === true)
       // doer p2: under scope node the core names the attempt's node (null: none); nothing else does.
       if (scopedRun(s)) {
         if (e.node === undefined) fail('shape', 'under scope node an attempt is begun for a node: node is <id> or null')
@@ -2253,11 +2315,11 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
         cause = ex.active.length ? { code: 'left-running', nodes: ex.active } : { code: 'left-ready', nodes: readyLeft }
         // Only human review nodes left, none prepared (particlelives/freework/
         // run-016): the person has nothing to start, and the move is still the
-        // agent's — wfe review prepare — not the person's.
+        // agent's — agdev core review prepare — not the person's.
         const unprepared = readyLeft.filter(id => graph.nodes[id]?.type === 'review' && !Object.values(s.reviews ?? {}).some(r => r.node === id))
         // New entries only (`reviews: 'prepare'`): older ends replay as decided.
         if (e.reviews === 'prepare' && !ex.active.length && unprepared.length && unprepared.length === readyLeft.length) {
-          why = `the executor exited with the human review ${unprepared.join(', ')} ready and not prepared: the person has nothing to start (wfe review prepare)${detail ? `; ${detail}` : ''}`
+          why = `the executor exited with the human review ${unprepared.join(', ')} ready and not prepared: the person has nothing to start (agdev core review prepare)${detail ? `; ${detail}` : ''}`
           cause = { code: 'review-unprepared', nodes: unprepared }
         }
       }
@@ -2289,14 +2351,14 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       const missedCorrections = openCorrections(s).filter(c => c.during !== e.attempt).map(c => c.id)
       if (outcome === 'exited' && !s.cancelled && missedCorrections.length) {
         outcome = 'interrupted'
-        why = `the executor exited with correction${missedCorrections.length === 1 ? '' : 's'} ${missedCorrections.join(', ')} not addressed (no work added, no wfe run correction ${missedCorrections[0]} --no-change)${detail ? `; ${detail}` : ''}`
+        why = `the executor exited with correction${missedCorrections.length === 1 ? '' : 's'} ${missedCorrections.join(', ')} not addressed (no work added, no agdev core run correction ${missedCorrections[0]} --no-change)${detail ? `; ${detail}` : ''}`
         cause = { code: 'missed-correction', corrections: missedCorrections }
       }
       // p17: requested changes that were waiting for this attempt, likewise.
       const missedReviews = openContinuations(s).filter(r => r.continuation!.during !== e.attempt).map(r => r.id)
       if (outcome === 'exited' && !s.cancelled && missedReviews.length) {
         outcome = 'interrupted'
-        why = `the executor exited with the changes requested in review ${missedReviews.join(', ')} not addressed (no work added, no wfe review take-up ${missedReviews[0]} --no-change)${detail ? `; ${detail}` : ''}`
+        why = `the executor exited with the changes requested in review ${missedReviews.join(', ')} not addressed (no work added, no agdev core review take-up ${missedReviews[0]} --no-change)${detail ? `; ${detail}` : ''}`
         cause = { code: 'missed-review', reviews: missedReviews }
       }
       // cluster_building p2: a child's question this run took up and did not
@@ -2308,7 +2370,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       // (run-077: the delegate node was also left running).
       if (e.outcome === 'exited' && !ctl.stop && !s.cancelled && owed.length) {
         outcome = 'interrupted'
-        why = `the attempt ended owing an answer: ${owedText(owed)} was taken up and not answered. Answer it with wfe delegate answer ${s.workflow}/${s.run} ${owed[0].delegation} ${owed[0].question} --answer "…" — when it cannot be answered, answer that and why, so the child is not left waiting${detail ? `; ${detail}` : ''}`
+        why = `the attempt ended owing an answer: ${owedText(owed)} was taken up and not answered. Answer it with agdev core delegate answer ${s.workflow}/${s.run} ${owed[0].delegation} ${owed[0].question} --answer "…" — when it cannot be answered, answer that and why, so the child is not left waiting${detail ? `; ${detail}` : ''}`
         cause = { code: 'owed-answer', owed: owed.map(o => ({ delegation: o.delegation, question: o.question, event: o.event })) }
       }
       if (ctl.stop && outcome !== 'unknown') outcome = 'stopped'
@@ -2512,7 +2574,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       if (!INPUT_ID.test(id)) fail('shape', `input id "${id}" must match ${INPUT_ID.source}`)
       if (id in all) fail('input-exists', `input set ${id} already exists`)
       const m = e.manifest
-      if (!isObj(m) || m.file !== `${runFolder(s)}/inputs/${id}.json` || typeof m.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(m.digest) || !Number.isInteger(m.count) || m.count < 1 || !Number.isInteger(m.bytes) || m.bytes < 0) fail('input-missing', 'an input set needs the manifest the file layer writes (wfe run input reads and hashes the files first)')
+      if (!isObj(m) || m.file !== `${runFolder(s)}/inputs/${id}.json` || typeof m.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(m.digest) || !Number.isInteger(m.count) || m.count < 1 || !Number.isInteger(m.bytes) || m.bytes < 0) fail('input-missing', 'an input set needs the manifest the file layer writes (agdev core run input reads and hashes the files first)')
       s.inputs = { ...all, [id]: { id, ref: r!.ref, node: e.node, file: m!.file, digest: m!.digest, count: m!.count, bytes: m!.bytes, staging: e.staging, selected: { at, by, attempt: e.attempt ?? null }, last: { at, by, status: 'verified', detail: e.staging === 'copy' ? 'staged and verified' : 'read and hashed in place' } } }
       n.updated = at
       break
@@ -2531,7 +2593,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       const r = typeof e.ref === 'string' ? parseRef(e.ref) : null
       if (!r || !r.folder) fail('output-missing', 'an output names its publication folder on a share (the file layer publishes it first)')
       const m = e.manifest
-      if (!isObj(m) || m.file !== `${runFolder(s)}/outputs/${id}.json` || typeof m.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(m.digest) || !Number.isInteger(m.count) || m.count < 1 || !Number.isInteger(m.bytes) || m.bytes < 0 || !Array.isArray(m.inputs)) fail('output-missing', 'an output needs the manifest the file layer writes (wfe run publish copies and verifies the files first)')
+      if (!isObj(m) || m.file !== `${runFolder(s)}/outputs/${id}.json` || typeof m.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(m.digest) || !Number.isInteger(m.count) || m.count < 1 || !Number.isInteger(m.bytes) || m.bytes < 0 || !Array.isArray(m.inputs)) fail('output-missing', 'an output needs the manifest the file layer writes (a delivery is linked by the coordinator after the provider verified every file)')
       for (const d of m!.inputs) if (!Object.values(s.inputs ?? {}).some(i => i.digest === d)) fail('input-unknown', `input digest ${String(d).slice(0, 19)}… is not an input set of this run`)
       s.outputs = { ...all, [id]: { id, ref: r!.ref, node: e.node, title: text(e.title, 'the title'), candidate: e.candidate, file: m!.file, digest: m!.digest, count: m!.count, bytes: m!.bytes, inputs: [...m!.inputs], published: { at, by, attempt: e.attempt ?? null }, last: { at, by, status: 'verified', detail: 'published and verified' } } }
       n.updated = at
@@ -2748,10 +2810,15 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       if (t.project !== (gn!.project ?? s.project) || t.workflow !== gn!.workflow) fail('delegate-target', `${e.node} delegates to ${gn!.project ?? s.project}/${gn!.workflow}, not ${String(t.project)}/${String(t.workflow)}`)
       const mine = Object.values(all).filter(d => d.node === e.node)
       const open = mine.find(isOpenDelegation)
-      if (open) fail('delegation-open', `${e.node} already has delegation ${open.id} (${open.child ? `child ${open.child.workflow}/${open.child.run}` : 'not bound yet'}); one child per delegate node: judge or abandon it first (wfe delegate dispose)`)
+      if (open) fail('delegation-open', `${e.node} already has delegation ${open.id} (${open.child ? `child ${open.child.workflow}/${open.child.run}` : 'not bound yet'}); one child per delegate node: judge or abandon it first (agdev core delegate dispose)`)
       if (mine.length && e.predecessor !== mine.at(-1)!.id) fail('delegation-predecessor', `${e.node} delegated before (${mine.at(-1)!.id}, ${mine.at(-1)!.disposition?.kind ?? 'closed'}); a replacement names it as its predecessor (--replaces ${mine.at(-1)!.id})`)
       if (!mine.length && e.predecessor !== undefined && e.predecessor !== null) fail('delegation-predecessor', `${e.node} has no earlier delegation to replace`)
       if (n.state !== 'running') fail('state', `node "${e.node}" is ${n.state}; a delegate node dispatches while it is running (start it first)`)
+      // agdev_core_redesign p12: the child's own execution profile, chosen by the dispatcher; local targets only.
+      if (e.runProfile !== undefined) {
+        try { validRunProfileName(e.runProfile) } catch (x) { fail('shape', `runProfile: ${(x as Error).message}`) }
+        if (t.instance !== undefined) fail('delegate-target', 'a delegation to another installation carries no run profile (the peer protocol cannot represent it)')
+      }
       const folder = `${runFolder(s)}/delegations/${id}`
       const request = evidence(e.request, `dispatching ${id}`, `${folder}/request.md`)
       const original = e.original !== undefined && e.original !== null ? evidence(e.original, `dispatching ${id}`, `${folder}/original-input.md`) : undefined
@@ -2761,6 +2828,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
         request, ...(original ? { original } : {}),
         requester: s.executor.name, onBehalfOf: optText(e.onBehalfOf, 'onBehalfOf').trim() || null, accepts: gn!.accepts === 'parent' ? 'parent' : 'person',
         dispatched: { at, by, attempt: e.attempt ?? null, seq: e.seq }, ...(e.predecessor ? { predecessor: e.predecessor } : {}),
+        ...(e.runProfile !== undefined ? { runProfile: e.runProfile } : {}),
         // cluster_teamwork p4: who delivers it — WFE directly; absent: the retired notifier and intake (recorded histories).
         ...(e.delivery === 'direct' && t.instance === undefined ? { delivery: 'direct' as const } : {}),
         child: null, transport: null, events: [], answers: [], instructions: [], disposition: null, closed: null,
@@ -2945,7 +3013,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       if (!ev || ev.type !== 'completed') fail('delegation-result', `delegation ${d.id} has no result at event ${String(e.event)}`)
       if (ev!.n !== latest!.n) fail('result-superseded', `event ${ev!.n} is not ${d.id}'s latest result (event ${latest!.n} is); return the latest`)
       if (e.manifest !== undefined && e.manifest !== null && e.manifest !== (ev!.manifest?.digest ?? null)) fail('result-superseded', `result event ${ev!.n} carries manifest ${ev!.manifest?.digest ?? 'none'}, not ${String(e.manifest)}; the result you assessed is not the one recorded`)
-      if (!ev!.takenUp) fail('delegation-result', `result event ${ev!.n} of ${d.id} is not taken up yet; read it first (wfe delegate take-up)`)
+      if (!ev!.takenUp) fail('delegation-result', `result event ${ev!.n} of ${d.id} is not taken up yet; read it first (agdev core delegate take-up)`)
       const back = openRevision(d)
       if (back) fail('delegation-correcting', `result event ${back.event} of ${d.id} was already returned for correction (revision ${back.n}, ${back.at}); the corrected result has not come back yet`)
       const after = d.events.filter(x => x.n > ev!.n)
@@ -3009,7 +3077,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
         if (dl !== undefined && dl !== null) fail('shape', 'a correction comes from a delegation or from the requesting run, not both')
         if (!isObj(rq) || typeof rq.run !== 'string') fail('shape', 'request is {run}')
         const owner = ent?.kind === 'run' ? `${ent.project ?? s.project}/${ent.workflow}/${ent.run}` : null
-        if (owner !== rq.run) fail('request-relation', `${String(rq.run)} did not request this run (${ent?.kind === 'run' ? `requested by ${owner}` : ent?.kind === 'delegation' ? 'it is a delegated child: its parent returns it with wfe delegate revise' : 'no requesting run is recorded'}); only its requester returns its result`)
+        if (owner !== rq.run) fail('request-relation', `${String(rq.run)} did not request this run (${ent?.kind === 'run' ? `requested by ${owner}` : ent?.kind === 'delegation' ? 'it is a delegated child: its parent returns it with agdev core delegate revise' : 'no requesting run is recorded'}); only its requester returns its result`)
       } else {
         if (!isObj(dl) || typeof dl!.uid !== 'string' || typeof dl!.revision !== 'number' || !Number.isInteger(dl!.revision) || (dl!.revision as number) < 1) fail('shape', 'delegation is {uid, revision}')
         if (ent?.kind !== 'delegation' || ent.delegation !== dl!.uid) fail('delegate-relation', `this run was not created from delegation ${String(dl!.uid)}; its correction does not belong here`)
@@ -3064,7 +3132,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       const n = node(e.node)
       const gn = graph.nodes[e.node]
       if (gn?.type !== 'review') fail('state', `node "${e.node}" is ${gn?.type ?? 'unknown'}; a human review is prepared on a review node`)
-      if (n.disposition?.outcome === 'skipped') fail('review-skipped', `${e.node} was skipped by WFE at seq ${n.disposition.seq} (${n.disposition.condition}: ${n.disposition.reason}); no round is opened on it. A decision the person must make is recorded with wfe run reserve (and a new review node or a question)`)
+      if (n.disposition?.outcome === 'skipped') fail('review-skipped', `${e.node} was skipped by WFE at seq ${n.disposition.seq} (${n.disposition.condition}: ${n.disposition.reason}); no round is opened on it. A decision the person must make is recorded with agdev core run reserve (and a new review node or a question)`)
       const all = s.reviews ?? {}
       const id = `rv${Object.keys(all).length + 1}`
       if (e.review !== id) fail('shape', `the next review round is ${id}, not ${String(e.review)}`)
@@ -3098,11 +3166,15 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
         const answered = new Set(Object.values(all).map(r => r.previous))
         previous = Object.values(all).filter(r => r.state === 'changes-requested' && !answered.has(r.id)).at(-1)?.id ?? null
       }
+      // ensure_notification p1: the service resolves the person after establishing the assignment (server/reviews.ts);
+      // the fallback stays for older callers.
       const reviewer = optText(e.reviewer, 'reviewer').trim() || s.input.author || s.input.onBehalfOf || null
+      let assignment: WaitAssignment | undefined
+      if (e.assignment !== undefined && e.assignment !== null) { try { assignment = validWaitAssignment(e.assignment) } catch (x) { fail('shape', (x as Error).message) } }
       const r: ReviewRound = {
         id, uid: e.uid, node: e.node, previous,
         prepared: { at, by, attempt: e.attempt ?? null, seq: e.seq }, summary: text(e.summary, 'the review summary (what was done and what to check)'),
-        responsible: s.executor.name, reviewer, subjects, state: 'awaiting', starts: [], serving: [], decision: null, cleanup: null, continuation: null,
+        responsible: s.executor.name, reviewer, ...(assignment ? { assignment } : {}), subjects, state: 'awaiting', starts: [], serving: [], decision: null, cleanup: null, continuation: null,
       }
       if (e.drafts !== undefined) {
         if (!Array.isArray(e.drafts) || e.drafts.some(d => !isObj(d) || typeof d.path !== 'string' || typeof d.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(d.sha256.replace(/^sha256:/, '')) || typeof d.bytes !== 'number')) fail('shape', 'drafts are {path, sha256, bytes}, checked by the file layer')
@@ -3116,6 +3188,27 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       n.wait = { reason: `human review ${id}`, holder: reviewer ?? 'the person', on: { review: id } }
       move(e.node, 'waiting')
       change.review = [id, null, 'awaiting']
+      break
+    }
+    case 'review.reassign': {
+      // ensure_notification p1: correct the addressee of a round that is still open (a reserved human review that was
+      // addressed to an agent's name). Not a decision: the round, its subjects and its history stay; the node keeps
+      // waiting on the same round. Guarded by the state and record sequence the corrector read.
+      const r = review(e.review)
+      if (!['awaiting', 'start-failed'].includes(r.state)) fail('review-state', `${r.id} is ${r.state}; only a round nobody has started (awaiting, start-failed) is reassigned`)
+      if (e.expectState !== undefined && e.expectState !== r.state) fail('review-changed', `${r.id} is ${r.state} now, not ${String(e.expectState)}: read it again`)
+      if (e.expectSeq !== undefined && e.expectSeq !== e.seq - 1) fail('review-changed', `the run is at seq ${e.seq - 1} now, not ${String(e.expectSeq)}: read it again`)
+      const to = text(e.to, 'to (the person the round is for)')
+      if (to === r.reviewer) fail('review-same', `${r.id} is already addressed to ${to}`)
+      const evidence = Array.isArray(e.evidence) ? e.evidence.filter((x): x is string => typeof x === 'string').map(x => x.slice(0, 600)).slice(0, 20) : []
+      let assignment: WaitAssignment | undefined
+      if (e.assignment !== undefined && e.assignment !== null) { try { assignment = validWaitAssignment(e.assignment) } catch (x) { fail('shape', (x as Error).message) } }
+      r.reassigned = [...(r.reassigned ?? []), { from: r.reviewer, to, because: text(e.because, 'because (why the round is the person\'s)'), evidence, at, by, seq: e.seq }]
+      r.reviewer = to
+      if (assignment) r.assignment = assignment
+      const n = s.nodes[r.node]
+      if (n?.wait && 'review' in n.wait.on && n.wait.on.review === r.id) n.wait = { ...n.wait, holder: to }
+      change.review = [r.id, r.state, r.state]
       break
     }
     case 'review.start': {
@@ -3208,7 +3301,7 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       // agent relaying the person's words from its own run.
       if (s.cancelled) fail('run-cancelled', 'the run is cancelled; it is not looked over')
       if (s.execution.state !== 'completed') fail('run-not-completed', `the run is ${s.execution.state}; only a completed run is looked over`)
-      if (e.attempt || e.operator) fail('look-over-agent', 'a look-over is the person\'s: recorded through wfe run look-over or POST api/look-over, never as an attempt\'s report')
+      if (e.attempt || e.operator) fail('look-over-agent', 'a look-over is the person\'s: recorded through agdev core run look-over or POST api/look-over, never as an attempt\'s report')
       const o = e.occasion as unknown
       if (!isObj(o) || typeof o.label !== 'string' || !o.label.trim() || o.label.length > 200) fail('shape', 'occasion is {label: 1–200 characters, ref?}')
       const occ = o as { label: string; ref?: unknown }
@@ -3299,14 +3392,15 @@ export function apply(prev: RunState | null, e: HistoryEntry | (OpInput & EntryM
       // situation_aware_workflow p1: a cycle run reached a point reserved for the person (a named milestone or a
       // decision/operation only the person makes). Recorded once per point; the routine review then stays required.
       live()
+      // ensure_notification p1: also one-off work, where the clause is the person's own words asking to be consulted.
       const c = s.input.cycle
-      if (!c) fail('cycle-none', 'this run has no cycle context (it is one-off work): ask the person with an ordinary question or review')
+      if (!c && (e.point !== undefined && e.point !== null)) fail('cycle-none', 'this run has no cycle context (one-off work): reserve with --kind and --clause (the person\'s own words), not a policy point')
       const all = s.reserved ?? {}
       const id = `r${Object.keys(all).length + 1}`
       if (e.reserve !== id) fail('shape', `the next reserved point is ${id}, not ${String(e.reserve)}`)
       let kind = e.kind, clause = e.clause
       if (e.point !== undefined && e.point !== null) {
-        const p = c!.policy.points?.find(x => x.id === e.point)
+        const p = c?.policy.points?.find(x => x.id === e.point)
         if (!p) fail('point-unknown', `the cycle's policy (${c!.manifest}) names no point "${String(e.point)}"; its points: ${(c!.policy.points ?? []).map(x => x.id).join(', ') || 'none'} (or give --clause with the manifest's words)`)
         if (Object.values(all).some(x => x.point === e.point)) fail('reserve-exists', `point ${e.point} is already recorded on this run`)
         kind = kind ?? p!.kind; clause = clause ?? p!.clause
@@ -3639,7 +3733,7 @@ export function dueReason(s: OwedSource): string | null {
 // the facts a person or another agent needs to know what happened, what is
 // uncertain and who acts next — not every record. Each event has a stable
 // id `<project>/<workflow>/<run>#<seq>:<type>` (one entry may give more than
-// one type) and points at the record for details (`wfe run events`; until
+// one type) and points at the record for details (`agdev core run events`; until
 // cluster_teamwork p5 also what the Zulip notifier delivered).
 //
 // `critical` events (questions, failures, holds, the completed execution, a

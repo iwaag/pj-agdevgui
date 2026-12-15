@@ -1,5 +1,5 @@
 // Positions for the canvas, and the auto-arrange used by the UI and the CLI
-// (`wfe arrange`). Stored positions (layout.nodes) are in compact
+// (`agdev core arrange`). Stored positions (layout.nodes) are in compact
 // units; mini mode draws the same positions scaled down, so both modes show
 // the same arrangement. Nodes without a stored position are placed by rank
 // (longest path from a source), in file order within a rank, below anything

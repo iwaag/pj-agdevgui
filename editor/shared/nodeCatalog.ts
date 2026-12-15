@@ -123,7 +123,7 @@ export interface CatalogSnapshot {
   // Absent in earlier snapshots, which read as WFE's default vocabulary.
   vocabulary?: Vocabulary
   // general_workflow p1: the fragments of the owner's catalog at the run's creation,
-  // expanded (templates as nodes), for wfe run adjust --fragment. Absent before p1.
+  // expanded (templates as nodes), for agdev core run adjust --fragment. Absent before p1.
   fragments?: SnapshotFragment[]
 }
 export interface SnapshotFragment { id: string; revision: number; name: string; intent: string; entry: string; exit: string; nodes: Record<string, import('./model.ts').WorkflowNode>; edges: import('./model.ts').Edge[] }
@@ -164,16 +164,16 @@ export function catalogBrief(c: RunCatalog, run: string): string[] {
   const t = c.snapshot.templates
   if (!t.length) return ['', 'The person\'s node catalog was empty when this run was created: they have named no activity they expect as a workflow node of its own.']
   const from = c.snapshot.source?.kind === 'cluster' ? ` These are the templates the person adopted on the parent installation, read here at ${c.snapshot.source.commit.slice(0, 12)}.` : ''
-  return ['', `The person's node catalog, as it was when this run was created (wfe run nodes ${run} shows each template in full):${from}`, ...catalogMeaning(c.snapshot),
+  return ['', `The person's node catalog, as it was when this run was created (agdev core run nodes ${run} shows each template in full):${from}`, ...catalogMeaning(c.snapshot),
     ...t.map(x => `- ${x.id} "${x.name}" (${x.type}, revision ${x.revision}${x.example ? ', an example' : ''}${x.knowledge?.length ? `, pointing at knowledge: ${x.knowledge.map(a => a.category ?? 'no category').join(', ')}` : ''}${x.expectations?.length ? `, expecting ${x.expectations.map(e => `${e.key} ${e.strength ?? 'preferred'}`).join(', ')}` : ''}): ${x.expectation.trim().split('\n').join(' ')}`),
-    `A node from one of them goes into a draft of this run's definition with wfe nodes instantiate <template> --run ${run} --file <draft> (wfe nodes help); the draft becomes future work with wfe run adjust, with --source request when the request already asks for that work (wfe run help adjust).`,
+    `A node from one of them goes into a draft of this run's definition with agdev core nodes instantiate <template> --run ${run} --file <draft> (agdev core nodes help); the draft becomes future work with agdev core run adjust, with --source request when the request already asks for that work (agdev core run help adjust).`,
     ...tagLines(snapshotVocabulary(c.snapshot))]
 }
 // The tags a node can carry, as a run or an authoring session is given them. A key
 // whose wording the owner adopted says so with its revision and meaning.
 export function tagLines(v: Vocabulary): string[] {
   const adopted = Object.entries(v).filter(([, x]) => (x.revision ?? 0) > 0)
-  return [`Tags a node can carry (expectations; add them with --expect <key>[:<strength>[:<note>]] on wfe nodes instantiate): ${Object.entries(v).map(([k, x]) => `${k} (${x.about}${x.revision ? `, r${x.revision}` : ''})`).join(', ')}. A node whose work depends on a condition keeps its own template and type and carries conditional, with the condition as the note (--expect conditional::<condition>).`,
+  return [`Tags a node can carry (expectations; add them with --expect <key>[:<strength>[:<note>]] on agdev core nodes instantiate): ${Object.entries(v).map(([k, x]) => `${k} (${x.about}${x.revision ? `, r${x.revision}` : ''})`).join(', ')}. A node whose work depends on a condition keeps its own template and type and carries conditional, with the condition as the note (--expect conditional::<condition>).`,
     ...(adopted.length ? ['The person\'s own meaning of these tags (adopted in their catalog):', ...adopted.map(([k, x]) => `- ${k} r${x.revision} "${x.label}" (${x.about}): ${x.meaning.split('\n').join(' ')}`)] : [])]
 }
 
@@ -455,7 +455,7 @@ export const EXAMPLES: Record<string, TemplateContent> = {
   },
   'human-review': {
     type: 'review', name: 'Human review', appearance: { icon: 'review', color: 'green' },
-    description: 'After your own review (an agent review node before this one), hand the finished work to the person: wfe review prepare with a short summary of what was done and what to check, and the presentations to look at. Nothing waits in a process; the person starts the review with one button, then approves or requests changes.',
+    description: 'After your own review (an agent review node before this one), hand the finished work to the person: agdev core review prepare with a short summary of what was done and what to check, and the presentations to look at. Nothing waits in a process; the person starts the review with one button, then approves or requests changes.',
     expectation: 'When a run delivers something I can look at, I expect a human review node at the end that hands it to me with its presentations, so I can start it with one button whenever I come back. You may review it yourself and stop the pages first; my review stays possible later.',
   },
   'preliminary-research': {

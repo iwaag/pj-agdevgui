@@ -65,6 +65,7 @@ export interface ScopeProposal { schema: string; version: string; repositories: 
 
 export interface PublisherQuestion {
   workspace: string; workflow: string; run: string; href: string; title?: string; target?: string
+  uid?: string // ensure_notification p2: the run's identity; the person's request is question:<uid>/<question.id>
   question: { id: string; text: string; node: string | null; asked: string; to: string }
   proposal?: ScopeProposal; proposalProblem?: string
 }

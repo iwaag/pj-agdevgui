@@ -58,7 +58,7 @@ const ASK: Record<WorkKind, { producer: string; receiver: string }> = {
     receiver: 'Documentation: does the entry agree with the implementation and the adopted deliveries? Do its references resolve? Are run history and current state apart? Are one machine\'s facts (hosts, home paths, LAN addresses) out of portable text, and the portable requirement kept?',
   },
   delivery: {
-    producer: 'Delivery: is the output published (wfe run publish) and identified by hash, and can a fresh copy obtain it without a producer\'s working copy? Run the acquisition or status check; reading the record is not that check.',
+    producer: 'Delivery: is the output handed over as a delivery (the artifact.submit.v1 command) and recorded as a run output identified by hash, and can a fresh copy obtain it without a producer\'s working copy? Run the acquisition or status check; reading the record is not that check.',
     receiver: 'Delivery: is the output published and identified by hash? Can a fresh consumer obtain it without the producer\'s working copy? Which install or runtime checks ran?',
   },
   moves: {

@@ -228,7 +228,7 @@ export function publicationPanel(host: PublicationHost): PublicationPanel {
       shown.length ? h('ul.pub-items', shown.map(run => h('li.pub-item', h('label.pub-line', h('input', { type: 'checkbox', checked: ticked.has(run.id), onchange: (e: Event) => { const s = picks.get(project) ?? new Set<string>(); if ((e.target as HTMLInputElement).checked) s.add(run.id); else s.delete(run.id); picks.set(project, s); row.draw() } }),
         h('span.pub-name', h('code', run.id)), h('span.small.muted', Object.keys(run.kinds).length ? ` changed ${Object.entries(run.kinds).map(([k, n]) => `${n} ${k}`).join(', ')} outside its folder` : ' changed nothing outside its folder'),
         [run['request.md'], run['report.md']].some(t => t?.private.length) ? h('span.chip.warn', { title: 'Its request or report names a project kept private' }, 'names a private project') : null)))) : null,
-      x.runs.length > shown.length ? h('p.small.muted', `and ${x.runs.length - shown.length} more (wfe catalog disclosure runs ${project})`) : null,
+      x.runs.length > shown.length ? h('p.small.muted', `and ${x.runs.length - shown.length} more (agdev core catalog disclosure runs ${project})`) : null,
       ticked.size && !forms.has(key) ? h('div.row', h('button.small.primary', { onclick: () => { forms.set(key, { kind: 'propose', project, items: [...ticked].map(id => `devdocs/runs/${id}`), revision: f.sourceRev }); row.draw() } }, `Propose ${ticked.size} for publication`)) : null,
       formEl(key, row))
   }

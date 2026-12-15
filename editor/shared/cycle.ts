@@ -110,11 +110,11 @@ export function validCycle(v: unknown): RunCycle {
 // The machine conditions WFE evaluates itself. `routine-review`: a routine deliverable review, performed unless the
 // run's cycle context delegates it.
 export const MACHINE_CONDITIONS: Record<string, string> = {
-  'routine-review': 'A routine deliverable review: required in one-off work; in an ordinary cycle of a long task whose accepted manifest delegates the cycle\'s review, WFE skips it once the work before it is complete, unless the run recorded a reserved point (a named milestone or a decision for the person).',
+  'routine-review': 'A routine deliverable review: in one-off work, skipped after the agent\'s own check unless the person reserved it (agdev core run reserve); in an ordinary cycle of a long task whose accepted manifest delegates the cycle\'s review, WFE skips it once the work before it is complete, unless the run recorded a reserved point (a named milestone or a decision for the person).',
 }
 export const isMachineCondition = (c: string) => c in MACHINE_CONDITIONS
 
-// A reserved point a run reached (wfe run reserve): which clause applies and what needs the person's judgment.
+// A reserved point a run reached (agdev core run reserve): which clause applies and what needs the person's judgment.
 export interface ReservedPoint { id: string; point: string | null; kind: 'milestone' | 'reserved'; clause: string; needs: string; node: string | null; question: string | null; at: string; by: string; seq: number }
 
 export interface Disposition {
@@ -131,7 +131,13 @@ export interface Disposition {
 export function routineReview(r: { input: { cycle?: RunCycle }; reserved?: Record<string, ReservedPoint> }): Omit<Disposition, 'evidence' | 'at' | 'seq'> & { evidence: string[] } {
   const c = r.input.cycle
   const reserved = Object.values(r.reserved ?? {})
-  if (!c) return { outcome: 'required', condition: 'routine-review', reason: 'one-off work: the routine review is required', evidence: ['the run has no cycle context (not claimed as a cycle of a long task)'], basis: 'one-off origin' }
+  if (!c) {
+    // ensure_notification p1: a one-off request, its plan agreement or a presentation alone asks the person for nothing.
+    // The routine check is the worker's (the agent review before this node) and its requester's; the person is asked
+    // only when they reserved it (agdev core run reserve with their words).
+    if (reserved.length) return { outcome: 'required', condition: 'routine-review', reason: `one-off work in which the person reserved this review: ${reserved.map(x => `${x.point ?? x.id} ("${x.clause}") — ${x.needs}`).join('; ')}`, evidence: ['the run has no cycle context', ...reserved.map(x => `reserved ${x.id} at seq ${x.seq} by ${x.by}`)], basis: 'reserved by the person' }
+    return { outcome: 'skipped', condition: 'routine-review', reason: 'one-off work: the routine check belongs to the worker and its requester; the person reserved no review of it', evidence: ['the run has no cycle context (not claimed as a cycle of a long task)', 'no point reserved for the person (agdev core run reserve)'], basis: 'one-off origin, assignment default (ensure_notification p1)' }
+  }
   const head = `task ${c.task} cycle ${c.n} (${c.manifest}, claim ${c.claim}${c.via ? `, via ${c.via}` : ''})`
   if (reserved.length) return { outcome: 'required', condition: 'routine-review', reason: `the run reached a point reserved for the person: ${reserved.map(x => `${x.point ?? x.id} (${x.kind}: "${x.clause}") — ${x.needs}`).join('; ')}`, evidence: [head, ...reserved.map(x => `reserved ${x.id} at seq ${x.seq} by ${x.by}`)], basis: c.policy.basis }
   if (c.policy.ordinaryCycle === 'delegated') return { outcome: 'skipped', condition: 'routine-review', reason: `an ordinary cycle whose accepted manifest delegates the cycle's review ("${c.policy.clause}")`, evidence: [head], basis: c.policy.basis }
@@ -141,7 +147,7 @@ export function routineReview(r: { input: { cycle?: RunCycle }; reserved?: Recor
 
 // One line of the cycle context for a brief or a view.
 export function cycleLine(c: RunCycle | undefined): string {
-  if (!c) return 'One-off work (no cycle context): a routine review is required as the workflow says.'
+  if (!c) return 'One-off work (no cycle context): a routine-review node is skipped after your own check unless the person reserved the review (agdev core run reserve --clause "<their words>" --needs …); a review node without that condition stays the person\'s.'
   const p = c.policy
   const pol = p.ordinaryCycle === 'delegated' ? `ordinary cycle review delegated ("${p.clause}")` : p.ordinaryCycle === 'required' ? `each cycle reviewed by the person ("${p.clause}")` : 'cycle review policy unspecified (the workflow\'s own review behavior is kept)'
   const pts = p.points?.length ? `; reserved for the person: ${p.points.map(x => `${x.id} (${x.kind}: "${x.clause}" — ${x.needs})`).join('; ')}` : ''
@@ -180,11 +186,14 @@ export function reviewObligationDue(r: {
   input: { cycle?: RunCycle; kind?: string; from?: string; requester?: string; onBehalfOf?: string; author?: string; source?: { kind?: string } }
   definition?: { effective?: ObligationGraph; revisions?: { revision: string; effective: ObligationGraph }[] }
   obligations?: Record<string, ReviewObligation>
+  reserved?: Record<string, ReservedPoint>
   nodes: Record<string, { state?: string }>
   presentations?: Record<string, { id: string }>
   history: { op: string; seq: number; node?: string; revision?: string }[]
 }, graph: ObligationGraph & { nodes: Record<string, { type?: string }> }, person: string | null, isPerson: (name: string | undefined) => boolean): Omit<ReviewObligation, 'id' | 'at' | 'by' | 'seq'> | null {
   if (r.input.cycle || Object.keys(r.obligations ?? {}).length) return null
+  // ensure_notification p1: one-off work owes the person a review only when they reserved it.
+  if (!Object.keys(r.reserved ?? {}).length) return null
   const reviewer = person
   const first = routineNodes(r.definition?.effective)
   if (first.length) return { kind: 'person-review', subject: 'delivered-results', reviewer, basis: 'workflow', source: { op: 'run.create', seq: 1, revision: 'r1', node: first[0] }, reason: `the run's frozen workflow has the routine review ${first[0]} (routine-review): one-off work, so the person reviews what it delivers` }

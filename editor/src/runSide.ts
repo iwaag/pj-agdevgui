@@ -1093,7 +1093,7 @@ export class RunSide {
 
   // Revisions (p7): the original snapshot, each adjustment with its reason,
   // source and difference, and the person's own adjustment of future work
-  // (inspect first, then apply; the same operation as wfe run adjust).
+  // (inspect first, then apply; the same operation as agdev core run adjust).
   private updateDefinition(rec: RunRecord) {
     this.renderKnowledge(rec)
     setText(this.definition.title, `Definition (${rec.definition.active ?? 'r1'} in force)`)
@@ -1319,7 +1319,7 @@ export class RunSide {
     const frozen = this.frozen || !!rec.cancelled
     patchContent(this.execution.content.children[0] as HTMLElement,
       h('div.row.tight', h(`span.chip.sit-${sit}`, SIT[sit] ?? sit), process ? h('span.muted.small', process) : null),
-      rec.control.hold ? h('p.small', `Held (${rec.control.hold.kind}) since ${when(rec.control.hold.since)} by ${rec.control.hold.by}${becauseText(rec.control.hold.because)}: ${sentence(rec.control.hold.reason)} Its work is kept in its own copy; other requests can run meanwhile.${rec.control.hold.kind === 'stopped' ? '' : ' Observer takes an interrupted run to a recovery agent, which may continue it (wfe run recover).'} `, h('a', { href: '#', dataset: { action: 'goto-resume' } }, 'Resume with an instruction')) : null,
+      rec.control.hold ? h('p.small', `Held (${rec.control.hold.kind}) since ${when(rec.control.hold.since)} by ${rec.control.hold.by}${becauseText(rec.control.hold.because)}: ${sentence(rec.control.hold.reason)} Its work is kept in its own copy; other requests can run meanwhile.${rec.control.hold.kind === 'stopped' ? '' : ' Observer takes an interrupted run to a recovery agent, which may continue it (agdev core run recover).'} `, h('a', { href: '#', dataset: { action: 'goto-resume' } }, 'Resume with an instruction')) : null,
       // Recoveries (observer p3): who continued the run, for which incident.
       ...(rec.recoveries ?? []).slice(-3).map(r => h('p.small.muted', `Continued by recovery: ${r.by}${r.agent ? ` (${r.agent.workflow}/${r.agent.run})` : ''}, ${when(r.at)}, incident ${r.incident}, after attempt ${r.attempt} (${r.lifted ?? 'continuation nothing had queued'}): ${sentence(r.reason)}`)),
       d.execError ? h('div.banner.warn', `Execution facts of this host could not be read: ${d.execError}`) : null,
@@ -1378,7 +1378,7 @@ export class RunSide {
       h('p.small.muted', 'Saving puts the run\'s work on its own branch; integrating brings the saved result into the project\'s shared branches. They are separate steps.'),
       // Abandonment and reversal (p9): facts, not an operation.
       h('p.small.muted.reversal-note', done
-        ? `Undoing it is new work: a run that names this one as its predecessor and reverts the integrated commits with new ones (wfe run reversal ${runKey(rec)} lists them); later changes stay, and effects outside Git need their own check.`
+        ? `Undoing it is new work: a run that names this one as its predecessor and reverts the integrated commits with new ones (agdev core run reversal ${runKey(rec)} lists them); later changes stay, and effects outside Git need their own check.`
         : 'Nothing of it is on the project\'s shared branches: cancelling or abandoning it needs no rollback, and its work stays on its own branch.'),
       ...(row?.steps ?? []).map(x => h('div.small.muted', { dataset: { key: `int:${row!.id}:${x.repo}` } }, `${x.repo === '.' ? 'root' : x.repo} → ${x.target}: ${x.state}${x.method ? ` (${x.method})` : ''}${x.result ? ` ${x.result.slice(0, 7)}${x.pushed ? ' pushed' : ''}` : ''}${x.files?.length ? `; files: ${x.files.join(', ')}` : ''}${x.error ? `; ${x.error}` : ''}`)),
       can ? h('div.row.tight', h('button', { dataset: { action: 'integrate-check' }, title: 'Combine locally and show what would happen; nothing is pushed' }, 'Check integration'),
@@ -1441,7 +1441,7 @@ const docLink = (path: string, label: string) => { const a = fileLink(path, labe
 const questionChip = (st: string) => (st === 'open' ? 'waiting' : st === 'answered' ? 'running' : st === 'taken-up' ? 'completed' : 'cancelled')
 
 // agent_session p1: a session id, shortened for display (the full id is in
-// wfe run session <run>).
+// agdev core run session <run>).
 function shortSession(id: string | null): string { return id ? `session ${id.slice(0, 8)}` : 'session (id not reported)' }
 function sessionOfAttempt(rec: RunRecord, attempt: string): string {
   const x = (rec.sessions ?? []).find(s => s.attempts.includes(attempt))

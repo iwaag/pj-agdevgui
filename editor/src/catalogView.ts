@@ -122,7 +122,7 @@ export function tagInput(initial: readonly string[], onChange?: (tags: string[])
     h('p.small.muted', 'Optional and free: use any words, as many as you like, or none. A tag asks for nothing by itself (public does not publish).')), value: () => { if (input.value.trim()) add(input.value); return [...tags] } }
 }
 
-export function renderCatalogView(root: HTMLElement, opts: { braindump?: string } = {}): ViewHandle {
+export function renderCatalogView(root: HTMLElement, opts: { braindump?: string; item?: string } = {}): ViewHandle {
   let data: Awaited<ReturnType<typeof api.catalog>> | null = null
   let loadError = ''
   // smoother_wfe p3: the list is drawn when it arrives; `reading` is the read in flight (since when),
@@ -131,7 +131,7 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
   let readAt: Date | null = null
   let loadSeq = 0
   let readingTick: ReturnType<typeof setInterval> | null = null
-  // The applied state of the plan's entries (wfe summon status) is read when asked for (Detail,
+  // The applied state of the plan's entries (agdev core summon status) is read when asked for (Detail,
   // Check project status): it asks Gitea for every entry's head and only the projects table shows it.
   let applied: Awaited<ReturnType<typeof api.summon>> | null = null
   let appliedAt: Date | null = null
@@ -316,7 +316,7 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
   const appliedLine = h('div.row.catalog-applied', { role: 'status' })
   function drawApplied() {
     const plan = data?.configured ? data.plan : ''
-    const button = h('button.small', { disabled: !!checking || !plan, title: 'Asks this Gitea for the head of every project of the plan and compares it with the plan (wfe summon status). Nothing is changed.', onclick: () => void checkApplied() }, 'Check project status')
+    const button = h('button.small', { disabled: !!checking || !plan, title: 'Asks this Gitea for the head of every project of the plan and compares it with the plan (agdev core summon status). Nothing is changed.', onclick: () => void checkApplied() }, 'Check project status')
     appliedLine.replaceChildren(button, h('span.small.muted',
       checking ? `Checking project status…${seconds(checking.since)}`
         : !plan ? 'No summonplan is named here: there is nothing to check.'
@@ -427,6 +427,18 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
     el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200)
   }
 
+  // A waiting line's "Open it": open the braindump's card and bring it into view. A tag filter that hides the card
+  // is cleared first, and the card in the Braindumps list is meant (not a project's grounds that name it).
+  const openCard = async (id: string) => {
+    const inList = () => main.querySelector<HTMLElement>(`[data-section="braindumps"] article[data-braindump="${CSS.escape(id)}"]`)
+    if (!inList() && tagFilter.size) { tagFilter.clear(); render() }
+    await toggle(id, true)
+    const el = inList()
+    if (!el) { pick('braindump', id); return }
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200)
+  }
+
   const go = (section: string) => main.querySelector<HTMLElement>(`[data-section="${section}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   // `place` names the slot where the name is asked when it is not known yet.
@@ -495,19 +507,20 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
   }
   // Each open link with its evidence, OK and No; OK to all is the additions only, a removal is answered on its own line.
   function linksAnswers(v: CatalogView): HTMLElement | null {
+    const sid = v.links.suggestion?.id ?? ''
     const open = (v.links.suggestion?.links ?? []).filter(x => x.state === 'suggested')
     if (!open.length) return null
     const title = (id: string) => { const b = v.braindumps.find(x => x.id === id); return b && b.title !== b.id ? b.title : id }
     const adds = open.filter(x => x.kind === 'add')
     const drops = open.length - adds.length
     return h('div.catalog-suggested', { dataset: { links: 'answers' } },
-      adds.length > 1 ? h('div.row', h('button.small.primary', { title: `The ${adds.length} suggested additions, in one commit in your name.${drops ? ` The suggested removal${drops === 1 ? '' : 's'} below need${drops === 1 ? 's' : ''} its own answer.` : ''}`, onclick: () => void change('waiting', () => api.catalogLinksAgree(author.value.trim(), 'all')) }, `OK to all ${adds.length} additions`),
+      adds.length > 1 ? h('div.row', h('button.small.primary', { title: `The ${adds.length} suggested additions, in one commit in your name.${drops ? ` The suggested removal${drops === 1 ? '' : 's'} below need${drops === 1 ? 's' : ''} its own answer.` : ''}`, onclick: () => void change('waiting', () => api.catalogLinksAgree(author.value.trim(), sid, adds.map(x => ({ n: x.n, kind: x.kind })))) }, `OK to all ${adds.length} additions`),
         drops ? h('span.small.muted', `${drops} removal${drops === 1 ? '' : 's'} not included: answer ${drops === 1 ? 'it' : 'each'} on ${drops === 1 ? 'its' : 'their'} own line.`) : null) : null,
-      open.map(x => h(`div.catalog-tag-line.catalog-link-line.${x.kind}`, { dataset: { link: String(x.n) } },
+      open.map(x => h(`div.catalog-tag-line.catalog-link-line.${x.kind}`, { dataset: { link: String(x.n), refs: `links/${sid}#${x.n}` } },
         h('span.small.catalog-link-words', x.kind === 'add' ? h('span.chip.ok', 'add') : h('span.chip.warn', 'remove'), ' ', h('strong', title(x.braindump)), x.kind === 'add' ? ' → ' : ' no longer grounds ', h('strong', x.project),
           x.quote ? h('span.catalog-link-quote', ` “${x.quote}”`) : null, x.why ? h('span.muted', ` ${x.why}`) : null),
-        h('button.small.primary', { title: x.kind === 'add' ? 'Write this link: one commit in your name' : 'Remove this link: one commit in your name', onclick: () => void change('waiting', () => api.catalogLinksAgree(author.value.trim(), [x.n])) }, 'OK'),
-        h('button.small', { title: 'Nothing is written', onclick: () => void change('waiting', () => api.catalogLinksDecline(author.value.trim(), [x.n])) }, 'No'))))
+        h('button.small.primary', { title: x.kind === 'add' ? 'Write this link: one commit in your name' : 'Remove this link: one commit in your name', onclick: () => void change('waiting', () => api.catalogLinksAgree(author.value.trim(), sid, [{ n: x.n, kind: x.kind }])) }, 'OK'),
+        h('button.small', { title: 'Nothing is written', onclick: () => void change('waiting', () => api.catalogLinksDecline(author.value.trim(), sid, [{ n: x.n, kind: x.kind }])) }, 'No'))))
   }
   // user_catalog p8 decision 17: what waits for you, at the top of the page; its count is on the navigation.
   const askPublisher = (target: string | undefined, place: string) => void ask(target ? `a publication of ${target}` : 'a publication of the catalog', () => api.catalogPublicationRequest(target, author.value.trim()), place, `publish:${target ?? 'mycatalog'}`)
@@ -519,21 +532,43 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
       const words = h('span.small.catalog-link-words', h('strong', i.title), i.detail ? h('span.muted', ` ${i.detail}`) : null)
       const buttons = i.kind === 'answer' && i.ask ? [h('button.small.primary', { onclick: () => void compose.openAsked(i.ask!.draft) }, 'Open the answer')]
         : (i.kind === 'disclosure' || i.kind === 'licence') && i.n !== undefined ? [
-          h('button.small.primary', { title: 'Adopt it as your rule: one commit of rules.yaml in your name', onclick: () => void change('waiting', () => api.catalogDisclosureAnswer(i.n!, true, author.value.trim())) }, 'OK'),
-          h('button.small', { title: 'Nothing follows from this sentence', onclick: () => void change('waiting', () => api.catalogDisclosureAnswer(i.n!, false, author.value.trim())) }, 'No')]
+          h('button.small.primary', { title: 'Adopt it as your rule: one commit of rules.yaml in your name', onclick: () => void change('waiting', () => api.catalogDisclosureAnswer(v.links.suggestion?.id ?? '', i.n!, true, author.value.trim())) }, 'OK'),
+          h('button.small', { title: 'Nothing follows from this sentence', onclick: () => void change('waiting', () => api.catalogDisclosureAnswer(v.links.suggestion?.id ?? '', i.n!, false, author.value.trim())) }, 'No')]
         : i.kind === 'publication' ? [publisherButton(undefined, 'waiting')]
-        : i.kind === 'nodes' && i.braindump ? [h('button.small', { onclick: () => void toggle(i.braindump!, true) }, 'Open it')]
+        : i.kind === 'nodes' && i.braindump ? [h('button.small', { onclick: () => void openCard(i.braindump!) }, 'Open it')]
         : i.kind === 'publisher' && i.question ? []
         : i.href ? [h('a.button.small', { href: i.href }, 'Open the run')] : []
+      const refs = { dataset: { refs: (i.refs ?? []).join(' ') } }
       // improve_publish p3: the publisher's question, answered here in one batch (the same question as on its run).
-      if (i.kind === 'publisher' && i.question) return h('div.catalog-waiting-line.publisher.pub-asks', words, pub.answer(i.question))
+      if (i.kind === 'publisher' && i.question) return h('div.catalog-waiting-line.publisher.pub-asks', refs, words, pub.answer(i.question))
       // clean_customization p2 ex1: the suggested links are answered here, one row each.
-      if (i.kind === 'links') return h('div.catalog-waiting-line.links', words, linksAnswers(v))
-      return h(`div.catalog-tag-line.catalog-waiting-line.${i.kind}`, words, ...buttons)
+      if (i.kind === 'links') return h('div.catalog-waiting-line.links', refs, words, linksAnswers(v))
+      return h(`div.catalog-tag-line.catalog-waiting-line.${i.kind}`, refs, words, ...buttons)
     }
+    // ensure_notification p2: what you are needed for (a publisher's question, an item an agent bound with why) apart
+    // from optional proposals and facts, which stay here to act on whenever you like but wait for no one.
+    const required = w.items.filter(i => i.required?.length)
+    const optional = w.items.filter(i => !i.required?.length)
+    const partial = w.complete === false ? Object.entries(w.readers ?? {}).filter(([, r]) => r.state === 'failed').map(([k, r]) => `${k}: ${r.error ?? 'failed'}`) : []
     return h('section.card.catalog-waiting', { dataset: { section: 'waiting' } },
-      h('div.card-head', h('h2', 'Waiting for you'), h('span.chip.warn', String(w.count))),
-      w.items.map(line), authorSlot('waiting'), askedAt('waiting'))
+      h('div.card-head', h('h2', required.length ? 'Waiting for you' : 'Proposals and changes'), h(`span.chip.${required.length ? 'warn' : 'muted'}`, String(w.count)), w.optional ? h('span.small.muted', ` ${w.optional} optional`) : null),
+      partial.length ? h('p.small.warn', `Part of the Catalog could not be read (${partial.join('; ')}): what is shown may be incomplete.`) : null,
+      required.length ? required.map(line) : h('p.small.muted', 'Nothing here waits for you. The proposals below are optional: answer them whenever you like.'),
+      optional.length ? h('details.catalog-optional', { open: !required.length },
+        h('summary.small', `Optional — no work waits on ${optional.length === 1 ? 'this' : 'these'} (${optional.length})`), optional.map(line)) : null,
+      authorSlot('waiting'), askedAt('waiting'))
+  }
+  // ensure_notification p2: a request's link (#/catalog?item=<ref>) brings that exact item into view; a link to an item
+  // that is no longer open says so and does nothing.
+  function showItem(ref: string) {
+    const el = [...root.querySelectorAll<HTMLElement>('[data-refs]')].reverse().find(e => (e.dataset.refs ?? '').split(' ').includes(ref))
+    if (el) {
+      el.closest('details')?.setAttribute('open', '')
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('catalog-item-target')
+      return
+    }
+    const note = h('p.banner.warn', `${ref} is no longer open here: it was decided, replaced or withdrawn (see the history on its card). Nothing was done from this link.`)
+    root.querySelector('[data-section="waiting"]')?.prepend(note) ?? root.prepend(note)
   }
   // user_catalog p8: what is public, what waits for a publication, what is kept private and by which sentence, what is not decided.
   function publicCard(v: CatalogView): HTMLElement | null {
@@ -570,7 +605,7 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
       h('h3.small', 'Per project: what is public, and why'),
       h('div.pub-projects', v.publication?.destination ? pub.project('mycatalog', 'The catalog (mycatalog)') : null,
         [...pubP, ...toPublish].filter(l => l.workspace).map(l => pub.project(l.project))),
-      h('p.small.muted.d-only', 'Read from each project\'s publication contract, journal and holds by the publication tool (wfe catalog publication facts <project>). Changing it is a request: Keep local takes effect at once and the project\'s agent records it; Propose asks the publisher, which asks you once on the exact change. History already public is never rewritten.'),
+      h('p.small.muted.d-only', 'Read from each project\'s publication contract, journal and holds by the publication tool (agdev core catalog publication facts <project>). Changing it is a request: Keep local takes effect at once and the project\'s agent records it; Propose asks the publisher, which asks you once on the exact change. History already public is never rewritten.'),
       d?.licence?.rule ? h('p.small.muted', `Default licence of a first publication: ${d.licence.rule.licence}, from “${d.licence.rule.source.braindump}”: “${d.licence.rule.source.sentence}”. Your own preference: never shared as style.`) : null,
       authorSlot('public'), askedAt('public'))
   }
@@ -578,7 +613,7 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
   function rulesCard(v: CatalogView): HTMLElement | null {
     if (!v.rules.length) return null
     return h('section.card.catalog-rules.d-only', { dataset: { section: 'rules' } }, h('div.card-head', h('h2', 'Rules'), h('span.muted.small', `${v.rules.length} · rules.yaml`)),
-      h('p.muted.small', 'What you adopted from your own words: tag rules from your conventions (the braindumps tagged mybraindump), rules on projects and the default licence from any braindump\'s sentence. A rule is adopted from an answer of the summoner (Ask), from OK on a statement under Waiting for you, or with wfe catalog rules adopt; reading a sentence never activates one.'),
+      h('p.muted.small', 'What you adopted from your own words: tag rules from your conventions (the braindumps tagged mybraindump), rules on projects and the default licence from any braindump\'s sentence. A rule is adopted from an answer of the summoner (Ask), from OK on a statement under Waiting for you, or with agdev core catalog rules adopt; reading a sentence never activates one.'),
       v.rules.map(r => h('div.catalog-rule', h('div.entry-head', h('strong', r.kind === 'content' ? `${r.content === 'runs' ? 'run records' : r.content}${r.project ? ` of ${r.project}` : ''}` : r.kind === 'tag' ? `#${r.tag}` : r.kind === 'project' ? `project ${r.project}` : `licence ${r.licence}`),
         h('span', r.kind === 'licence' ? 'is the default licence of a first publication (never shared as style)' : r.kind === 'content' ? (r.follows === 'never-publish' ? 'are never published' : 'are proposed for publication by this sentence (the publisher reads it)') : r.follows === 'never-publish' ? 'is never published' : r.follows === 'publish' ? 'is to be published' : 'is suggested for the public list'), h('code', r.id),
         r.sourceChanged ? h('span.chip.warn', { title: r.sourceNote ?? '' }, 'its source changed') : null,
@@ -1154,7 +1189,7 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
     return out
   }
 
-  // One indicator per plan entry: its applied state here (wfe summon status).
+  // One indicator per plan entry: its applied state here (agdev core summon status).
   function appliedChip(project: string): HTMLElement | null {
     const e = applied?.entries.find(x => x.project === project)
     if (!e) return null
@@ -1402,7 +1437,10 @@ export function renderCatalogView(root: HTMLElement, opts: { braindump?: string 
 
   render()
   // general_workflow p4: #/catalog/braindump/<id> (a shared workflow's grounds) opens that card.
-  void load().then(() => { if (opts.braindump && !disposed) void toggle(opts.braindump, true).then(() => pick('braindump', opts.braindump!)) })
+  void load().then(() => {
+    if (opts.braindump && !disposed) void toggle(opts.braindump, true).then(() => pick('braindump', opts.braindump!))
+    if (opts.item && !disposed) requestAnimationFrame(() => showItem(opts.item!))
+  })
   return { dispose: () => { disposed = true; drafts.dispose(); compose.dispose(); if (readingTick) clearInterval(readingTick); if (pendingPoll) clearInterval(pendingPoll); if (fuPoll) clearInterval(fuPoll) }, isDirty: () => editing !== null || (requesting !== null && !!reqText.value.trim()) || drafts.isDirty() || compose.isDirty() || pub.isDirty() }
 }
 

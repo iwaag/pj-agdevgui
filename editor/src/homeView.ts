@@ -174,7 +174,7 @@ export function renderHomeView(root: HTMLElement, opts: { context?: boolean } = 
     else for (const p of data.projects) card.append(projectCard(p))
     if (data.unlinkedWorkspaces.length) {
       card.append(h('h3', 'Workspaces without a registered project'),
-        h('p.muted.small', 'Local projects registered by path (wfe register), not known on Gitea.'), ...data.unlinkedWorkspaces.map(workspaceLine))
+        h('p.muted.small', 'Local projects registered by path (agdev core register), not known on Gitea.'), ...data.unlinkedWorkspaces.map(workspaceLine))
     }
     return card
   }

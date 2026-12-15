@@ -486,7 +486,7 @@ export function checkLibrary(defs: SharedDef[], lib: Library): string[] {
 }
 
 // A fragment into a workflow at the position of one node (general_workflow p1:
-// wfe run adjust --fragment <id> --at <node>): that node goes, the fragment's
+// agdev core run adjust --fragment <id> --at <node>): that node goes, the fragment's
 // nodes come, edges into the position go to the fragment's entry and edges out of
 // it leave from its exit. Node ids already taken get a suffix.
 export function insertFragment(w: Workflow, fragment: { nodes: Record<string, WorkflowNode>; edges: Edge[]; entry: string; exit: string }, at: string): { workflow: Workflow; added: string[] } {

@@ -139,7 +139,7 @@ export function renderContext(b: ContextBundle, opts: { snapshot?: string } = {}
   const lines = [
     `# Context (${b.purpose === 'execution' ? (b.run ? `run ${b.project}/${b.workflow}/${b.run}` : `a new run of ${b.project}/${b.workflow}`) : `authoring ${b.project}${b.workflow ? `/${b.workflow}` : ''}`}; WFE context ${b.fingerprint.slice(7, 19)}${opts.snapshot ? `, snapshot ${opts.snapshot}` : ''})`,
     '',
-    'WFE resolved these sources for you by scope: system (every project), project (every workflow of this project), workflow (every run of this workflow). A default is kept in the project\'s repositories; local context is kept on this WFE area, not in Git, in blocks that each name who manages them and who last edited them. An instruction is guidance to follow; environment information is facts and advice about resources, with its evidence and age: check what a decision depends on. Scope says how widely a source applies, not which one wins: an explicit request or a more specific instruction refines a general one. A reference is named, not included; read it when it matters (`wfe context detail <context:…>` reads a block\'s detail).',
+    'WFE resolved these sources for you by scope: system (every project), project (every workflow of this project), workflow (every run of this workflow). A default is kept in the project\'s repositories; local context is kept on this WFE area, not in Git, in blocks that each name who manages them and who last edited them. An instruction is guidance to follow; environment information is facts and advice about resources, with its evidence and age: check what a decision depends on. Scope says how widely a source applies, not which one wins: an explicit request or a more specific instruction refines a general one. A reference is named, not included; read it when it matters (`agdev core context detail <context:…>` reads a block\'s detail).',
   ]
   for (const s of b.sources) {
     if (s.delivery === 'absent' || s.kind === 'contract' || s.scope === 'run') continue
@@ -168,7 +168,7 @@ export const scopeWords = (t: ScopeTarget) => t.scope === 'system' ? 'all projec
 // <area>/.local/contexts/ on the host that owns the WFE area).
 export const blockFile = (t: ScopeTarget, id: string) => t.scope === 'system' ? `contexts/system/${id}.json` : t.scope === 'project' ? `contexts/projects/${t.project}/project/${id}.json` : `contexts/projects/${t.project}/workflows/${t.workflow}/${id}.json`
 // A detail's logical reference, readable from any host through the owning
-// service (wfe context detail, GET api/context/detail?ref=).
+// service (agdev core context detail, GET api/context/detail?ref=).
 export const detailRef = (t: ScopeTarget, id: string, name: string) => `context:${scopeKey(t)}/${id}/${name}`
 export function parseDetailRef(ref: string): { target: ScopeTarget; block: string; name: string } | null {
   const m = /^context:(?:(system)|project\/([^/]+)|workflow\/([^/]+)\/([^/]+))\/([^/]+)\/([^/]+)$/.exec(ref)
@@ -188,7 +188,7 @@ export type EvidenceBasis = typeof EVIDENCE_BASES[number]
 export const EVIDENCE_STATUSES = ['ok', 'partial', 'failed', 'unknown'] as const
 export type EvidenceStatus = typeof EVIDENCE_STATUSES[number]
 export interface EvidenceRef {
-  ref: string // where it is: a context: detail, a project file or run (wfe projects …), a shared:// path, a command
+  ref: string // where it is: a context: detail, a project file or run (agdev core projects …), a shared:// path, a command
   title?: string
   basis: EvidenceBasis
   status: EvidenceStatus

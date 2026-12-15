@@ -657,7 +657,7 @@ export function renderProjectView(root: HTMLElement, wsId: string, opts: { conte
   const RECENT = 5
   function renderRuns() {
     runsCard.replaceChildren(h('div.card-head', h('h2', 'Runs')),
-      h('p.muted.small.d-only', 'devdocs/runs/<workflow>/<run>/ — executions recorded by their executor (wfe run). Each follows its own fixed copy of the workflow.'),
+      h('p.muted.small.d-only', 'devdocs/runs/<workflow>/<run>/ — executions recorded by their executor (agdev core run). Each follows its own fixed copy of the workflow.'),
       renderRequest())
     if (runsError) runsCard.append(h('div.banner.error', runsError))
     if (!runs) { runsCard.append(h('p.muted.small', 'Loading…')); return }
@@ -686,7 +686,7 @@ export function renderProjectView(root: HTMLElement, wsId: string, opts: { conte
           r.failed?.length ? h('span.small.error.d-only', `✖ failed: ${r.failed.join(', ')}`) : null),
         h('a.button', { href: runHash(wsId, r.ref) }, 'Open', h('span.d-only', ' run'))))
     })
-    if (runsOmitted) runsCard.append(h('p.muted.small.d-only', `${runsOmitted} older run(s) are not listed here (the newest ${sorted.length} by last change are); wfe run list --all lists every run.`))
+    if (runsOmitted) runsCard.append(h('p.muted.small.d-only', `${runsOmitted} older run(s) are not listed here (the newest ${sorted.length} by last change are); agdev core run list --all lists every run.`))
     if (sorted.length > RECENT) runsCard.append(h('button.link-btn.s-only', { onclick: () => showDetail(() => runsCard.querySelectorAll<HTMLElement>('.run-row')[RECENT]?.scrollIntoView({ block: 'center' })) }, `All runs (${sorted.length})`))
   }
 

@@ -68,7 +68,7 @@ export function summarizeRun(r: RunState): RunRecordSummary {
 // inputs and outputs (inputs/i<n>.json, outputs/o<n>.json), which name what
 // lives in a shared area. Every other output (a presentation's
 // content/, files/, media, data) lives as long as the envelope: what must last
-// longer is published to a shared area by the run (wfe run publish).
+// longer is published to a shared area by the run (a delivery recorded as a run output).
 export function committedUnder(mode: RecordMode, path: string, r: Pick<RunState, 'definition'> | null): boolean {
   if (mode === 'all') return true
   if (mode === 'none') return false

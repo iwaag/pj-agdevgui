@@ -99,7 +99,7 @@ export const SESSION_TEXT: Record<MethodSession, string> = {
 export const methodSessionPolicy = (m: { scope: MethodScope; session?: MethodSession }): 'fresh' | 'run' | null => m.scope !== 'node' ? null : m.session === 'continue' ? 'run' : 'fresh'
 export const steeredMethod = (m: { scope?: MethodScope; session?: MethodSession } | undefined | null) => m?.scope === 'node' && m.session === 'continue'
 
-// What a declaration chooses, in words (the Execution page, wfe methods).
+// What a declaration chooses, in words (the Execution page, agdev core methods).
 export function methodSentences(m: Pick<MethodDecl, 'attempt' | 'guide'>, holder?: string): string[] {
   const steered = m.attempt.scope === 'node' && m.attempt.session === 'continue'
   return [
@@ -107,7 +107,7 @@ export function methodSentences(m: Pick<MethodDecl, 'attempt' | 'guide'>, holder
     ...(m.attempt.scope === 'node' ? [`Sessions: ${SESSION_TEXT[m.attempt.session ?? 'fresh']}`] : []),
     `At its beginning an attempt is given ${steered ? 'in a new session the whole workflow (the graph and every node\'s brief) and its node; in the continued session only its node, what others recorded since and pending input' : m.attempt.scope === 'node' ? 'its node\'s brief and what the nodes before it recorded' : 'the run\'s record and the brief of every ready node'}.`,
     m.guide ? `Guide: ${holder ? `${holder}:` : ''}${m.guide}, given after the common guide.` : 'Guide: none of its own; the common guide only.',
-    ...(m.attempt.scope === 'node' ? [steered ? 'An attempt records only about its own node and its report; the hand-over is optional (the session remembers); one session for the run (a workflow asking for session: fresh is refused).' : 'Each node\'s completion carries a hand-over (wfe run complete --handover); an attempt records only about its own node and its report; one session per node (a workflow asking for session: run is refused).'] : []),
+    ...(m.attempt.scope === 'node' ? [steered ? 'An attempt records only about its own node and its report; the hand-over is optional (the session remembers); one session for the run (a workflow asking for session: fresh is refused).' : 'Each node\'s completion carries a hand-over (agdev core run complete --handover); an attempt records only about its own node and its report; one session per node (a workflow asking for session: run is refused).'] : []),
     ...(EXECUTABLE_SCOPES.includes(m.attempt.scope) ? [] : [`Not executable: attempt.scope ${m.attempt.scope} is not executed by this core; a workflow that names it is refused.`]),
   ]
 }

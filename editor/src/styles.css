@@ -1661,6 +1661,10 @@ html[data-display="simple"] .catalog-bds .catalog-bd:not(.open) .catalog-rule-li
 .nav-count { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: #c2410c; color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 600; }
 .nav-count[hidden] { display: none; }
 .catalog-waiting { border-color: #e0a96d; background: #fffaf3; }
+/* ensure_notification p2: optional proposals beside what waits; the item a request's link names */
+.catalog-optional { margin-top: 6px; }
+.catalog-optional > summary { cursor: pointer; color: #6b6255; }
+.catalog-item-target { outline: 2px solid #d9822b; outline-offset: 2px; }
 .catalog-waiting .catalog-waiting-line { background: #fff; border-color: #ecd2b0; }
 .catalog-waiting-line .catalog-link-words { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 /* clean_customization p2 ex1: the suggested links, answered in Waiting for you; asked for from Braindumps. */

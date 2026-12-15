@@ -4,6 +4,7 @@
 // the state a reader derives from it, and which facts of a child's history
 // are relayed to the parent. Pure: no files, no stores, no clocks.
 import type { Because, DocumentEvidence, RunRecord } from './run.ts'
+import { canonicalJson, sha256Plain } from './canonical.ts'
 
 export const DELEGATION_ID = /^d[0-9]{1,4}$/
 export const DISPOSITIONS = ['satisfied', 'rejected', 'abandoned'] as const
@@ -77,7 +78,7 @@ export interface ResultManifest {
 // revision and the catalog commit it read: on a child, the parent's), from its record.
 export interface RemoteResult { instance: string; run: string; url: string | null; repository: string | null; commit: string | null; published: boolean | null; integrated: boolean; outputs?: RemoteOutput[]; shared?: { id: string; revision: number; catalog: string; source?: { kind: 'cluster'; repository: string; branch: string; commit: string } } }
 // cluster_teamwork p2: an output the remote run published to a share, as its
-// record had it when the result was sent (`wfe run publish`): the share
+// record had it when the result was sent (a recorded run output): the share
 // reference, the output manifest's digest (sha256 of its canonical body, the
 // same digest `.wfe-output.json` in the folder carries), its size, and who
 // produced it — the instance, project, workflow and creation-qualified run.
@@ -109,6 +110,10 @@ export interface DelegationEvent {
   review?: { id: string; node: string; reviewer: string; subjects: string[] } // review-ready, reviewed
   manifest?: ResultManifest
   next?: ChildRef // handed-back: the run the request was made again in
+  // ensure_notification p4: the child's own request of the person this event relays (question:, review:, handoff:<child
+  // uid>…), as the child's installation names it; on a remote child it is that installation's native ID. A parent
+  // relays it and never opens a second request (docs/person-requests.md *Across installations*)
+  request?: string
   takenUp: { at: string; by: string; attempt: string | null } | null
 }
 // What the parent's agent sent. `from` is whose words they are: the agent's
@@ -117,7 +122,7 @@ export interface DelegationAnswer { n: number; question: string; event: number; 
 export interface DelegationInstruction { n: number; text: string; from: string; by: string; at: string; attempt: string | null; seq: number; because?: Because }
 export interface Disposition { kind: DispositionKind; note: string; event: number | null; manifest: string | null; at: string; by: string }
 // A completed result the parent returned to the same child for correction
-// (fix6, `wfe delegate revise`): the result it returns (event and manifest
+// (fix6, `agdev core delegate revise`): the result it returns (event and manifest
 // digest), why, and what the child is asked to add. The child adds and
 // performs the missing work itself; its next completion is a new result.
 // tidy p3: `origin` is whose finding the correction is — the recording
@@ -143,6 +148,7 @@ export interface Delegation {
   accepts: 'person' | 'parent'
   dispatched: { at: string; by: string; attempt: string | null; seq: number }
   predecessor?: string
+  runProfile?: string // agdev_core_redesign p12: the execution profile the dispatcher chose for the child alone (absent: the defaults)
   delivery?: 'direct' // cluster_teamwork p4: WFE delivers it; every local dispatch records it now. Absent: dispatched on the retired notifier/intake route (nothing delivers it)
   // cluster_teamwork p5: an explicit route transition of a delegation dispatched
   // on the notifier/intake route — items recorded after `seq` are delivered
@@ -212,7 +218,7 @@ export function owedAnswers(d: Pick<Delegation, 'id' | 'events' | 'answers' | 'd
 //   answer: a question taken up and not answered (owedAnswers)
 //   result: the latest result read and neither judged nor returned
 //   stop:   the child's end (failed, cancelled, declined) read; the parent
-//           decides, or says it waits for the child's holder (wfe run wait)
+//           decides, or says it waits for the child's holder (agdev core run wait)
 // Nothing is owed after a notice (review-ready, reviewed, handed-back, an
 // answer the child refused): the child still has the move.
 export type ParentMove = { owes: 'answer'; answers: OwedAnswer[] } | { owes: 'result'; event: number } | { owes: 'stop'; event: number }
@@ -275,6 +281,7 @@ export interface ChildFact { receipt: string; event: Omit<DelegationEvent, 'n' |
 export function childFacts(uid: string, child: RunRecord, sinceSeq = 0, tag?: string): ChildFact[] {
   const key = tag ? `${uid}:${tag}` : uid
   const out: ChildFact[] = []
+  const childUid = `${(child as { createdAs?: string }).createdAs ?? child.project}/${child.workflow}/${child.run}#${sha256Plain(new TextEncoder().encode(canonicalJson(child.history[0] ?? null))).slice(0, 16)}`
   const graph = child.definition.revisions?.at(-1)?.effective ?? child.definition.effective
   let open = false // an attempt of the child is open
   let completing: { seq: number; at: string; by: string; text: string } | null = null // the latest entry that completed the execution
@@ -291,8 +298,12 @@ export function childFacts(uid: string, child: RunRecord, sinceSeq = 0, tag?: st
     }
     if (h.seq <= sinceSeq) continue
     const at = { seq: h.seq, at: h.at, by: h.by }
-    const push = (type: DelegationEventType, text: string, extra: Partial<ChildFact['event']> = {}) =>
-      out.push({ receipt: `delegation:${key}:${h.seq}:${type}`, event: { type, child: at, text, ...extra }, due: h.at })
+    const push = (type: DelegationEventType, text: string, extra: Partial<ChildFact['event']> = {}) => {
+      const request = type === 'question' || type === 'withdrawn' ? (extra.question ? `question:${childUid}/${extra.question}` : undefined)
+        : type === 'review-ready' || type === 'reviewed' ? (extra.review ? `review:${childUid}/${extra.review.id}` : undefined)
+        : type === 'needs-person' ? `handoff:${childUid}@${h.seq}` : undefined
+      out.push({ receipt: `delegation:${key}:${h.seq}:${type}`, event: { type, child: at, text, ...extra, ...(request ? { request } : {}) }, due: h.at })
+    }
     const e = h as unknown as Record<string, unknown>
     if (h.op === 'question.ask') {
       const q = child.questions[e.question as string]

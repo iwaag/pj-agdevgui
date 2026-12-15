@@ -54,7 +54,7 @@ export interface StatusFacts {
   person?: string | null
   names?: Record<string, string>
   // fixes/run-status-gaps: a recovery run submitted about this run since its
-  // hold (Observer through `wfe submit --subject`), while it is still open.
+  // hold (Observer through `agdev core submit --subject`), while it is still open.
   recovery?: { run: string; state: 'queued' | 'working'; since: string } | null
   // fixes/run-status-gaps: the run's saved work does not reach its target
   // branch (a checkpoint that keeps failing or a stuck integration) — read
@@ -97,7 +97,7 @@ export function causeText(cause: HoldCause | null | undefined, reason = '', name
     switch (cause.code) {
       case 'left-running': return `${nodes(cause.nodes, 'left running at exit')}`
       case 'left-ready': return `${nodes(cause.nodes, 'left ready at exit')}, nothing waiting`
-      case 'review-unprepared': return `${nodes(cause.nodes, 'ready, not handed to the person')} (no wfe review prepare)`
+      case 'review-unprepared': return `${nodes(cause.nodes, 'ready, not handed to the person')} (no agdev core review prepare)`
       case 'left-examples': return `${cap(named(cause.nodes))} not specialized at exit`
       case 'nothing-recorded': return 'Ended with none of its work recorded'
       case 'missed-event': return `${cause.events.map(e => `${e.type === 'completed' ? 'Result' : cap(e.type)} of ${e.delegation}`).join(', ')} not taken up`
@@ -259,6 +259,6 @@ export function runStatus(s: Pick<RunState, 'nodes' | 'questions' | 'delegations
     : status('suspended', 'Suspended', 'Facilitation ended; nothing unsolicited comes to it', 'muted', [], { detail: heldDetail(s) })
   if (s.execution.failed.length) return status('failed', 'Failed', `${list(s.execution.failed.map(id => names[id] ?? id))} failed`, 'warn', [], { detail: s.execution.failed.map(id => s.nodes[id]?.failure?.reason ?? '').filter(Boolean).join('; ') || null })
   // failure_farming p2 (ch-0006): stopped, nothing failed, nothing held or asked — nobody is named to continue it.
-  if (s.execution.state === 'stopped' && !s.control.hold) return status('stalled', 'Stopped', 'Nobody is named to continue it', 'warn', [], { detail: 'Nothing failed, runs, waits or is ready. Adjust what is left (wfe run adjust, then resume) or cancel the run; Observer tells the owners after 30 minutes.' })
+  if (s.execution.state === 'stopped' && !s.control.hold) return status('stalled', 'Stopped', 'Nobody is named to continue it', 'warn', [], { detail: 'Nothing failed, runs, waits or is ready. Adjust what is left (agdev core run adjust, then resume) or cancel the run; Observer tells the owners after 30 minutes.' })
   return status('idle', 'Idle', 'Nothing to do now', 'muted', [])
 }

@@ -183,16 +183,16 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
   const templates = f.catalog.state === 'supplied' ? f.catalog.snapshot.templates : []
   const has = (t: string) => templates.some(x => x.id === t)
   const instantiate = (t: string, where: string) => has(t)
-    ? `wfe nodes instantiate ${t} --run ${run} --file <draft> ${where} (draft: wfe run revisions ${run} --show ${after.definition.active ?? 'r1'} > <draft>), then wfe run adjust ${run} --definition <draft> --reason "…"`
-    : `add a ${t} node to a draft of the definition (wfe run revisions ${run} --show ${after.definition.active ?? 'r1'} > <draft>), then wfe run adjust ${run} --definition <draft> --reason "…"`
+    ? `agdev core nodes instantiate ${t} --run ${run} --file <draft> ${where} (draft: agdev core run revisions ${run} --show ${after.definition.active ?? 'r1'} > <draft>), then agdev core run adjust ${run} --definition <draft> --reason "…"`
+    : `add a ${t} node to a draft of the definition (agdev core run revisions ${run} --show ${after.definition.active ?? 'r1'} > <draft>), then agdev core run adjust ${run} --definition <draft> --reason "…"`
 
   // A discussion activity completed with a plain completion (fix3).
   if (completing && graph.nodes[completing]?.activity) {
     const a = graph.nodes[completing].activity!
     const how: Record<string, string> = {
-      announce: `wfe discussion announce --node ${completing} --text … --re … (with --conclude [--close] for the conclusion)`,
-      ask: `let WFE complete it when its invitations are resolved, or move on with wfe discussion settle --node ${completing} --reason …`,
-      ponder: `wfe discussion ponder --node ${completing} --decision … --source … (--next adds what comes next)`,
+      announce: `agdev core discussion announce --node ${completing} --text … --re … (with --conclude [--close] for the conclusion)`,
+      ask: `let WFE complete it when its invitations are resolved, or move on with agdev core discussion settle --node ${completing} --reason …`,
+      ponder: `agdev core discussion ponder --node ${completing} --decision … --source … (--next adds what comes next)`,
     }
     if (how[a]) add({ code: 'discussion-activity', refs: [completing], text: `${completing} is the ${a} activity of a discussion. Completed this way, the discussion gets no record of it (no message, decision or outcomes).`, repair: [how[a]], summary: `${completing} is a ${a} activity completed outside the discussion → ${how[a].split(' (')[0]}` })
   }
@@ -207,7 +207,7 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
     add({
       code: 'document-missing', refs: [completing],
       text: `${completing} is a documentation step and its document ${path} does not exist (or is empty), so completing it records no document.`,
-      repair: [`write ${path}, then complete ${completing} again`, `if the step is not wanted, remove it with wfe run adjust instead of completing it`],
+      repair: [`write ${path}, then complete ${completing} again`, `if the step is not wanted, remove it with agdev core run adjust instead of completing it`],
       summary: `${completing} completes with no ${path} → write it first`,
     })
   }
@@ -227,13 +227,13 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
     const why = completing && role(completing) === 'cleanup' ? `${completing} is a cleanup node, yet ${open.length === 1 ? 'this presentation is' : 'these presentations are'} still recorded as serving`
       : reviewed.length ? `${completing} took the person's answer to ${list(reviewed.map(q => q.id))} about ${list(reviewed.map(q => q.presentation!.id))}; if the review is finished, cleanup is due`
         : completesRun ? 'this completes the run' : 'this reports the result'
-    const stop = `wfe present stop ${run} ${open.length === 1 ? open[0].id : '--all'}`
+    const stop = `agdev core present stop ${run} ${open.length === 1 ? open[0].id : '--all'}`
     add({
       code: 'presentation-serving', refs: open.map(p => p.id),
       text: `${why}: ${list(about)} ${open.length === 1 ? 'is' : 'are'} still serving, and no cleanup node is planned. An answer may ask for changes or for the page to stay available; only the answer tells which. A page nobody stops serves on.`,
-      repair: [`if the review is finished: ${stop}, then wfe present status ${run} (stopped: process gone, port no longer answering)`,
+      repair: [`if the review is finished: ${stop}, then agdev core present status ${run} (stopped: process gone, port no longer answering)`,
         `or plan it: ${instantiate(CLEANUP, completing ? `--after ${completing}` : '')}`,
-        `if the person asked for it to stay available: wfe present keep ${run} ${open[0].id} --because answer:<q> --owner <who stops it> --note "…"`],
+        `if the person asked for it to stay available: agdev core present keep ${run} ${open[0].id} --because answer:<q> --owner <who stops it> --note "…"`],
       summary: `${list(open.map(p => p.id))} still serving with no cleanup planned → if the review is finished, ${stop} (or plan a cleanup node)`,
     })
   }
@@ -258,18 +258,18 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
     const shown = (viewable.length ? viewable : files).slice(0, 4)
     const what = shown.length ? `; ${viewable.length ? 'viewable files' : 'files'}: ${shown.join(', ')}${(viewable.length || files.length) > shown.length ? ', …' : ''}` : ''
     const how = (id: string) => substantive.has(id) ? `${id} (added by this run, with files)` : id
-    const repair = `add a present node after ${unpresented.at(-1)}: ${instantiate(PRESENT, `--after ${unpresented.at(-1)}`)}; in it, wfe present register / start, then wfe run ask … --presentation <p>`
+    const repair = `add a present node after ${unpresented.at(-1)}: ${instantiate(PRESENT, `--after ${unpresented.at(-1)}`)}; in it, agdev core present register / start, then agdev core run ask … --presentation <p>`
     add({
       code: 'presentation-missing', refs: unpresented,
       text: `${list(unpresented.map(how))} ${unpresented.length === 1 ? 'is' : 'are'} work this run completed ${since}${what}. No presentation node is planned. The person's catalog expects a node that presents what they can look at or try, before they confirm it.`,
       repair: [repair],
-      summary: `${list(unpresented)} completed with nothing presenting ${shown.length ? shown.slice(0, 2).join(', ') : 'it'} → add a present node after ${unpresented.at(-1)} (wfe nodes instantiate ${has(PRESENT) ? PRESENT : '…'} --run ${run} …)`,
+      summary: `${list(unpresented)} completed with nothing presenting ${shown.length ? shown.slice(0, 2).join(', ') : 'it'} → add a present node after ${unpresented.at(-1)} (agdev core nodes instantiate ${has(PRESENT) ? PRESENT : '…'} --run ${run} …)`,
     })
   }
 
   // A completion that makes a human review node ready while the run has no
   // presentation (particlelives/freework/run-016: present ran the native app
-  // and completed with nothing registered, so wfe review prepare had no
+  // and completed with nothing registered, so agdev core review prepare had no
   // subject; the attempt ended, the review never reached the person and the
   // run sat held left-ready). A presentation is registered from a running
   // node, so the time to register is before this completion.
@@ -277,9 +277,9 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
     const reviews = after.execution.ready.filter(id => graph.nodes[id]?.type === 'review' && !record.execution.ready.includes(id))
     if (reviews.length) add({
       code: 'review-unpresented', refs: reviews,
-      text: `Completing ${completing} makes the human review ${list(reviews)} ready, and this run has registered no presentation. wfe review prepare names at least one presentation for the person to look at, and a presentation is registered only from a running node: once ${completing} is completed there is nothing to hand to the person.`,
-      repair: [`while ${completing} runs: wfe present register ${run} ${completing} --source <dir> --entry <file> --review <file.md> --title <text> (for a native app or a remote screen: a small page with its recording/screenshots and how to see it live), then complete ${completing}, then wfe review prepare ${run} ${reviews[0]} --summary "<what was done, what to check>" --subject p1`],
-      summary: `${completing} makes ${list(reviews)} ready with no presentation → wfe present register ${run} ${completing} … first, then wfe review prepare`,
+      text: `Completing ${completing} makes the human review ${list(reviews)} ready, and this run has registered no presentation. agdev core review prepare names at least one presentation for the person to look at, and a presentation is registered only from a running node: once ${completing} is completed there is nothing to hand to the person.`,
+      repair: [`while ${completing} runs: agdev core present register ${run} ${completing} --source <dir> --entry <file> --review <file.md> --title <text> (for a native app or a remote screen: a small page with its recording/screenshots and how to see it live), then complete ${completing}, then agdev core review prepare ${run} ${reviews[0]} --summary "<what was done, what to check>" --subject p1`],
+      summary: `${completing} makes ${list(reviews)} ready with no presentation → agdev core present register ${run} ${completing} … first, then agdev core review prepare`,
     })
   }
 
@@ -291,8 +291,8 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
     if (open.length) add({
       code: 'expectation-unstated', refs: [completing],
       text: `${completing} has expectations nobody has stated anything about: ${open.map(x => `${x.key} (${x.strength ?? 'preferred'})`).join(', ')}. They will read as unverified beside the result. WFE cannot tell whether they hold; that is what you can say, including that you could not check.`,
-      repair: open.map(x => `wfe run expectation ${runKey(record)} ${completing} ${x.key} met|unmet|unverified --note "<what actually holds>" [--artifact <path>] [--presentation <p>] [--commit-id <sha>]`),
-      summary: `${completing}: state ${open.map(x => x.key).join(', ')} (wfe run expectation), or they read as unverified`,
+      repair: open.map(x => `agdev core run expectation ${runKey(record)} ${completing} ${x.key} met|unmet|unverified --note "<what actually holds>" [--artifact <path>] [--presentation <p>] [--commit-id <sha>]`),
+      summary: `${completing}: state ${open.map(x => x.key).join(', ')} (agdev core run expectation), or they read as unverified`,
     })
   }
 
@@ -304,7 +304,7 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
       add({
         code: 'presentation-inside-work', refs: [b.node],
         text: `${b.node} is a ${r === 'work' ? 'work' : r === 'confirm' ? 'result-confirmation' : r === 'activity' ? 'discussion activity' : 'talk'} node; a presentation registered from it does not appear as a step of its own (gimmickimg/freework/run-001…008 presented from inside the talk).`,
-        repair: [`add a present node and register from it: ${instantiate(PRESENT, `--after ${b.node}`)}; then complete ${b.node}, start the new node and wfe present register ${run} <it> …`],
+        repair: [`add a present node and register from it: ${instantiate(PRESENT, `--after ${b.node}`)}; then complete ${b.node}, start the new node and agdev core present register ${run} <it> …`],
         summary: `registering from ${b.node} (a ${r} node) → add a present node after it and register from there`,
       })
     }
@@ -313,7 +313,7 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
         code: 'cleanup-unplanned', refs: [b.node],
         text: 'No cleanup node is planned: the page keeps serving after your session ends, until someone stops it (fix4: three review pages of run-005…008 served on).',
         repair: [`plan its stop: ${instantiate(CLEANUP, '--after <the node that takes the review answer>')}`],
-        summary: `no cleanup node is planned for this page → plan one (wfe nodes instantiate ${has(CLEANUP) ? CLEANUP : '…'} --run ${run} --after <review node> …)`,
+        summary: `no cleanup node is planned for this page → plan one (agdev core nodes instantiate ${has(CLEANUP) ? CLEANUP : '…'} --run ${run} --after <review node> …)`,
       })
     }
   }
@@ -332,10 +332,10 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
     add({
       code: 'work-before-node', refs: [completing!],
       text: `${completing} is a talk, the graph has no work node planned or done, and ${list(changed)}. If that is the requested work, it was done inside the talk. WFE sees only the files, not which activity wrote them. The person's catalog names ${list(work.length ? work : templates.map(x => x.id))} as steps they expect as nodes of their own.`,
-      repair: [`if the work is already done: give this completion again with --yes, then record the work afterwards with wfe run record-done ${run} --template ${t} --id <node> --after ${completing} --outcome "<what was actually done>" --reason "done inside ${completing}" --artifact <a changed file>… — with its real outcome and evidence, without redoing it`,
+      repair: [`if the work is already done: give this completion again with --yes, then record the work afterwards with agdev core run record-done ${run} --template ${t} --id <node> --after ${completing} --outcome "<what was actually done>" --reason "done inside ${completing}" --artifact <a changed file>… — with its real outcome and evidence, without redoing it`,
         `if work is still ahead: add the matching node before starting it, ${instantiate(t, `--after ${completing}`)}`,
         'if the changes are not work (notes, scratch files), give the same command with --yes and record nothing more'],
-      summary: `${completing} completes with changed files and no work node → record it (wfe run record-done ${run} --template ${t} …) or add the node before the work`,
+      summary: `${completing} completes with changed files and no work node → record it (agdev core run record-done ${run} --template ${t} …) or add the node before the work`,
     })
   }
 
@@ -351,9 +351,9 @@ export function evaluate(b: Boundary, f: Facts): Reminder[] {
       add({
         code: 'unrecorded-activity', refs: talks,
         text: `Before this ${b.kind === 'ask' ? 'question' : b.kind === 'report' ? 'report' : 'completion'}: the graph shows no work node, yet ${list(signals)}. WFE cannot tell whether work was done inside a talk or outside the run's nodes. The person's catalog names ${list(templates.map(t => t.id))} as steps they expect to see.`,
-        repair: [`if such an activity was already performed without its own node, record it as done: wfe run record-done ${run} --template <id> --id <node> --after <node> --outcome "…" --reason "…" (wfe run help record-done)`,
-          `if it has not happened yet, add it as pending work (wfe run adjust) and do it there`],
-        summary: `no work node, yet ${signals[0].split(' (')[0]} → if work was done outside nodes, wfe run record-done ${run} …`,
+        repair: [`if such an activity was already performed without its own node, record it as done: agdev core run record-done ${run} --template <id> --id <node> --after <node> --outcome "…" --reason "…" (agdev core run help record-done)`,
+          `if it has not happened yet, add it as pending work (agdev core run adjust) and do it there`],
+        summary: `no work node, yet ${signals[0].split(' (')[0]} → if work was done outside nodes, agdev core run record-done ${run} …`,
       })
     }
   }
@@ -377,5 +377,5 @@ export function answerReminder(record: RunRecord, question: string): string | nu
   const p = q?.presentation ? record.presentations?.[q.presentation.id] : undefined
   if (!q || !p) return null
   const run = runKey(record)
-  return `${q.id} asked about presentation ${p.id} (${p.state}). Decide from the answer: if it asks for changes, do them and present a new revision (the page may stay up meanwhile); if the review is finished, cleanup is due — wfe present stop ${run} ${p.id}, verified with wfe present status ${run}, in a cleanup node.`
+  return `${q.id} asked about presentation ${p.id} (${p.state}). Decide from the answer: if it asks for changes, do them and present a new revision (the page may stay up meanwhile); if the review is finished, cleanup is due — agdev core present stop ${run} ${p.id}, verified with agdev core present status ${run}, in a cleanup node.`
 }

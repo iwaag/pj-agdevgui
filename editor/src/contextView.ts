@@ -80,7 +80,7 @@ export function renderContextView(root: HTMLElement, wsId: string, workflowId?: 
     return e
   }
 
-  // workflow_oriented p2: what a run is given at its start, by source, and later per node (wfe context weigh).
+  // workflow_oriented p2: what a run is given at its start, by source, and later per node (agdev core context weigh).
   const weighCard = h('section.card.ctx-weigh', h('h2', 'Weight at start'), h('p.muted.small', 'Loading…'))
   type WeighRow = { project: string; workflow: string; bytes: Record<string, number>; guides: number; over: boolean; later: { node: string; guide: string; bytes: number }[] }
   async function weigh(project: string) {
@@ -90,7 +90,7 @@ export function renderContextView(root: HTMLElement, wsId: string, workflowId?: 
       if (!r.ok) throw new Error((w as unknown as { error?: string }).error ?? r.statusText)
       const kb = (n: number) => (n / 1024).toFixed(1)
       weighCard.replaceChildren(h('h2', 'Weight at start'),
-        h('p.small.muted', `KB a new run is given in its first prompt, from the published head (wfe context weigh ${workflowId ? `${project}/${workflowId}` : project} --detail). Guides budget ${kb(w.budget)} KB: shown, not enforced. Node guides are given later, when each node starts.`),
+        h('p.small.muted', `KB a new run is given in its first prompt, from the published head (agdev core context weigh ${workflowId ? `${project}/${workflowId}` : project} --detail). Guides budget ${kb(w.budget)} KB: shown, not enforced. Node guides are given later, when each node starts.`),
         h('table.small', h('tr', ...['workflow', 'total', 'contract', 'system', 'project', 'workflow', 'brief', 'guides', 'later'].map(x => h('th', x))),
           ...w.rows.map(x => h('tr', h('td', x.workflow), ...['total', 'contract', 'system', 'project', 'workflow', 'brief'].map(k => h('td', kb(x.bytes[k] ?? 0))),
             h(x.over ? 'td.error-text' : 'td', `${kb(x.guides)}${x.over ? ' over budget' : ''}`),
@@ -147,7 +147,7 @@ export function renderContextView(root: HTMLElement, wsId: string, workflowId?: 
     const b: ContextBundle | null = preview === 'execution' ? v.execution : v.authoring
     const text = preview === 'execution' ? v.rendered.execution : v.rendered.authoring
     const status = h('span.small.muted')
-    const cmd = `wfe context show --workspace ${wsId}${v.workflow ? ` --workflow ${v.workflow}` : ''} --rendered`
+    const cmd = `agdev core context show --workspace ${wsId}${v.workflow ? ` --workflow ${v.workflow}` : ''} --rendered`
     const pre = h('pre.ctx-rendered', text ?? '')
     return h('section.card.ctx-resolved',
       h('div.card-head', h('h2', 'Resolved'), h('div.pills',

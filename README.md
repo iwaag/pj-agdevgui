@@ -3,7 +3,7 @@
 This is the browser page of [agdev](https://github.com/iwaag/agdev)'s workflow editor, for people who run an
 agdev installation (a headless core, the *workflow editor service* WFE, with managed projects). It is not a
 stand-alone application: it needs a running WFE to talk to and shows nothing useful without one. It fills the
-installation's optional role `editor-page`; a summoner entry (see agdev's `workflow_editor/docs/summon.md`) looks like
+installation's optional role `editor-page`; a summoner entry (see agdev's `core/docs/summon.md`) looks like
 
 ```yaml
 - project: agdevgui
@@ -56,8 +56,8 @@ scripts/sync-contract.sh <agdev checkout> [<rev>]          # regenerate editor/s
 scripts/sync-contract.sh --check <agdev checkout> [<rev>]  # does editor/shared match <rev> (default: the recorded one)?
 ```
 
-The export is made by the core's own `workflow_editor/scripts/client-surface.ts` at that revision
-(agdev `workflow_editor/docs/client-contract.md`). A change to what the API returns or to workflow
+The export is made by the core's own `core/scripts/client-surface.ts` at that revision
+(agdev `core/docs/client-contract.md`). A change to what the API returns or to workflow
 semantics is made in the core first; the UI takes it with its next regeneration and commits
 `editor/shared/` and `editor/CONTRACT.json` together with the change that needs it.
 
@@ -79,4 +79,4 @@ The agdev origin maps the directory, not the link: `/wfe/` and `/wfe/embed/graph
 `current/` from the moment it moves (no restart, no core release). A complete release of the same
 commit is reused, a new one is renamed into place in one step, and a release being served is never
 removed, so `activate <previous commit>` is the rollback. `/wfe/RELEASE.json` says which UI commit
-and contract are served; `wfe summon status` (Deployments) says where `current` points. These two paths are an installation's: for a plain build, `npm run build` in `editor/` is enough.
+and contract are served; `agdev core summon status` (Deployments) says where `current` points. These two paths are an installation's: for a plain build, `npm run build` in `editor/` is enough.

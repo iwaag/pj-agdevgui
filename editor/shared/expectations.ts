@@ -35,7 +35,7 @@ const BUILTIN: Record<string, BuiltinKey> = {
   conditional: {
     label: 'Conditional', about: 'control',
     wording: 'Whether this node\'s work is done depends on the condition named in this expectation\'s note (decided in the plan or just before the node runs).',
-    contract: 'Check the condition first. When it holds, do the work as the node says. When it does not, do not do the work: complete the node with an outcome that begins "Skipped:" and gives the condition checked, the evidence read and why it does not hold, so that the nodes after it proceed. Never cancel or fail the node for that. Say which case it was with wfe run expectation (met, with the case and its evidence as the note).',
+    contract: 'Check the condition first. When it holds, do the work as the node says. When it does not, do not do the work: complete the node with an outcome that begins "Skipped:" and gives the condition checked, the evidence read and why it does not hold, so that the nodes after it proceed. Never cancel or fail the node for that. Say which case it was with agdev core run expectation (met, with the case and its evidence as the note).',
   },
 }
 export const BUILTIN_KEYS = Object.keys(BUILTIN)

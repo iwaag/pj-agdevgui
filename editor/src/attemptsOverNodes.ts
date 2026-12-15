@@ -61,14 +61,14 @@ function burst(r: AttemptRow): string | null {
   return span < 120 || (attemptSpan && span < attemptSpan / 10) ? `${done.length} completions within ${dur(span)}` : null
 }
 
-// `adherence` (doer p3): the summary line of wfe run adherence, from the run's execution view.
+// `adherence` (doer p3): the summary line of agdev core run adherence, from the run's execution view.
 export function attemptsOverNodes(rec: RunRecord, label: (id: string) => string, adherence?: string): HTMLElement {
   const rows = attemptRows(rec)
   const m = rec.definition.method
   const head = h('div', h('p.muted.small', m ? `Method ${m.id} (${m.title}${m.scope === 'node' ? `, session ${m.session ?? 'fresh'}` : ''}), frozen at creation. ` : 'Created before execution methods were recorded: carried by builtin. ',
     m?.scope === 'node' ? 'Each attempt was begun by the system for one node; its row says which, what it changed in the copy and its commits. ' : '',
     'Each row is an attempt; its nodes are those it started or completed, with the seconds between. A completion that came too soon and was asked once shows as-guided; a reminder passed with --yes shows its code.'),
-    adherence ? h('p.small.aon-adherence', { title: 'wfe run adherence <run>: refusals by code, untouched or left-running ends, changes outside the run folder where the node has none, tool calls after the node\'s completion, completions under 2 s, talks completed unasked; then the cost' }, h('strong', 'Adherence: '), adherence) : null)
+    adherence ? h('p.small.aon-adherence', { title: 'agdev core run adherence <run>: refusals by code, untouched or left-running ends, changes outside the run folder where the node has none, tool calls after the node\'s completion, completions under 2 s, talks completed unasked; then the cost' }, h('strong', 'Adherence: '), adherence) : null)
   if (!rows.length) return h('section.attempts-over-nodes', h('h3', 'Attempts over nodes'), head, h('p.muted.small', 'No attempt has begun.'))
   const body = rows.map((r, i) => {
     const nodes = [...r.nodes.values()]

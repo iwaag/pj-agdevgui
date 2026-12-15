@@ -1,3 +1,4 @@
+import type { CommandDecl, CommandDiagnostic, ProjectHelp, StaleCode } from './commands.ts'
 // Project services (fixes/project-services, docs/services.md): what the
 // coordinator wants each execution node to run, and what a node reports.
 export const SERVICES_SCHEMA = 'ag.wfe-services.v1'
@@ -19,12 +20,18 @@ export interface DesiredService {
   watch: string[]
   // service_needs p1: the names of the secrets it declares (never a value); absent in a file written before.
   secrets?: string[]
+  // ensure_notification p3: the path its person's requests are read from (docs/person-requests.md *Service providers*)
+  requests?: string
   // service_needs p2: the port of every service of the project that declares one, by variable name
   // (AGDEV_SERVICE_PORT_<NAME>), whatever node runs it. In a trial: the tried services' trial ports, the others' live ports.
   ports?: Record<string, number>
   // service_needs p2: present when this is a trial of a run's commit, beside the live service (docs/services.md, Trials).
   // `port` is then the trial's port, `commit` and `branch` the run's.
   trial?: TrialMark
+  // agdev_core_redesign p9: the declaration digests of its version-2 operations (verb → digest), given to the process at
+  // start as AGDEV_SERVICE_COMMANDS; `grants` when one of them writes: it is then given its grant key (AGDEV_SERVICE_GRANT_KEY).
+  commandDigests?: Record<string, string>
+  grants?: boolean
 }
 // `run`: <project>/<workflow>/<run>. `asked` names one asking: a node that finds another one starts the trial's data anew.
 export interface TrialMark { id: string; run: string; asked: string; data: 'empty' | 'copy' }
@@ -53,7 +60,7 @@ export const portVar = (service: string) => `AGDEV_SERVICE_PORT_${service.toUppe
 // One declared or set secret of a service, as the views show it: never the value.
 export interface ServiceSecretState { name: string; declared: boolean; set: boolean; since: string | null; digest: string | null }
 export const secretMissing = (project: string, service: string, names: string[]) =>
-  `secret${names.length === 1 ? '' : 's'} ${names.map(n => `\`${n}\``).join(', ')} ${names.length === 1 ? 'is' : 'are'} not set for \`${project}/${service}\`; the owner sets ${names.length === 1 ? 'it' : 'each'} with \`wfe services secret set ${project}/${service} ${names.length === 1 ? names[0] : '<NAME>'} -\` (the value on standard input) on the coordinator's host`
+  `secret${names.length === 1 ? '' : 's'} ${names.map(n => `\`${n}\``).join(', ')} ${names.length === 1 ? 'is' : 'are'} not set for \`${project}/${service}\`; the owner sets ${names.length === 1 ? 'it' : 'each'} with \`agdev core services secret set ${project}/${service} ${names.length === 1 ? names[0] : '<NAME>'} -\` (the value on standard input) on the coordinator's host`
 
 export interface ServiceProblem { project: string; service?: string; detail: string }
 
@@ -67,7 +74,15 @@ export interface DesiredFile {
   problems: ServiceProblem[]
   // `node` (bette_gui p1): the project's own `execution.node` at that commit, '' when it names none (the area's default applies); absent in a memo written before it was kept.
   projects: Record<string, { checked: string; commit: string | null; services: number; node?: string }>
+  // agdev_core_redesign p2 (docs/services.md *Commands*): per project, the commands its services declare at the
+  // commit last read, with their diagnostics. Absent in a file written before, and for a project never read since.
+  commands?: Record<string, ProjectCommandsEntry>
 }
+// `read`: when the declarations were last read successfully (null: never). `stale`: the last pass could not read
+// them, so these are of `commit` (the earlier read). Never part of what restarts a service.
+// `help` (p8): the project's own help of the same read (the top-level `cli` of project.yaml), absent when it gives none
+// or in a file written before. A successful read replaces the whole entry, so help and operations are always of one commit.
+export interface ProjectCommandsEntry { commit: string | null; read: string | null; commands: CommandDecl[]; diagnostics: CommandDiagnostic[]; help?: ProjectHelp; stale?: StaleCode }
 
 // What a node says about one service it holds. `commit` is its checkout's;
 // `started` the commit the running process was started from (they differ

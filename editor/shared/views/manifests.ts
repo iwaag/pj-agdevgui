@@ -39,8 +39,18 @@ export interface ManifestRecord {
   // accepted with it (its digest is part of the acceptance). Null/absent: the version gets no policy.
   policy?: DraftPolicy
   titles?: { at: string; by: string; title: string }[]
+  // ensure_notification p2 (docs/manifests.md *Asking for acceptance*): an explicit request that the person accept this
+  // exact draft (revision, text hash, policy digest or its absence). Editing a draft asks nothing; a later edit or
+  // policy change supersedes the request; an acceptance of exactly that text settles it.
+  acceptance?: AcceptanceRequest[]
   // Copied from an earlier record (big_long_task p4 migration).
   imported?: { from: string; at: string; by: string; note: string }
+}
+export interface AcceptanceRequest {
+  id: string; revision: number; sha256: string; policySha256: string | null
+  why: string; evidence: string[]; blocks?: string[]; by: string; at: string; receipt: string
+  state: 'open' | 'accepted' | 'superseded' | 'withdrawn'
+  closed?: { at: string; by: string; how: string; version?: number }
 }
 export interface DraftPolicy { policy: Pick<ReviewPolicy, 'ordinaryCycle' | 'clause' | 'points'> & { note?: string }; sha256: string; by: string; at: string; revision: number }
 

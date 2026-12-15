@@ -147,7 +147,7 @@ function nodePanel(ctx: InspectorContext, id: string, actions: InspectorActions)
       ` ${n.fragment.position ? 'not expanded: the catalog does not have it, or cannot be read' : `at position ${n.fragment.at}${fragmentOwnTitle(n.fragment)}; read-only here (${n.fragment.own ? 'the workflow\'s own part is edited at the position in the file: with, replace, omit' : `the fragment is edited in the catalog, workflows/fragments/${n.fragment.id}.yaml`})`}`) : null,
     h('label.field', h('span', 'Name'), h('input', { value: n.name, disabled: ro, 'aria-label': 'Node name', placeholder: TYPE_LABEL[n.type] ?? '', oninput: (e: Event) => { n.name = (e.target as HTMLInputElement).value; actions.changed(false) } })),
     h('label.field', h('span', 'Description'), h('textarea', { rows: 5, value: n.description, disabled: ro, 'aria-label': 'Node description', oninput: (e: Event) => { n.description = (e.target as HTMLTextAreaElement).value; actions.changed(false) } })),
-    // workflow_oriented p2: what an agent must know at this node, given when it starts (wfe run start).
+    // workflow_oriented p2: what an agent must know at this node, given when it starts (agdev core run start).
     h('label.field', h('span', 'Guide — given when the node starts: a file (agent/<workflow>/<node>.md, <project>:<path>) or a text'), h('textarea', { rows: 2, value: n.guide ?? '', disabled: ro, 'aria-label': 'Node guide', placeholder: 'agent/<workflow>/<node>.md', oninput: (e: Event) => { const v = (e.target as HTMLTextAreaElement).value; if (v.trim()) n.guide = v; else delete n.guide; actions.changed(false) } })),
     h('label.field.d-only', h('span', 'Type'), h('select', {
       disabled: ro, 'aria-label': 'Node type',

@@ -209,8 +209,9 @@ export const api = {
   catalogAskDismiss: (draft: string, ask: string, author: string) => call<{ message: string; removed: boolean }>('POST', `api/catalog/ask/${encodeURIComponent(draft)}/${encodeURIComponent(ask)}/dismiss`, { author }),
   catalogAsked: () => call<{ asked: import('../shared/views/catalogDrafts.ts').AskedLine[] }>('GET', 'api/catalog/ask'),
   catalogLinksRequest: (author: string) => call<CatalogUpkeep>('POST', 'api/catalog/links/request', { author }),
-  catalogLinksAgree: (author: string, numbers: number[] | 'all') => call<{ message: string; commit: string | null }>('POST', 'api/catalog/links/agree', numbers === 'all' ? { all: true, author } : { numbers, author }),
-  catalogLinksDecline: (author: string, numbers: number[]) => call<{ message: string }>('POST', 'api/catalog/links/decline', { numbers, author }),
+  // ensure_notification p2: bound to the suggestion shown and the exact items reviewed (n with its category), also in bulk.
+  catalogLinksAgree: (author: string, suggestion: string, selection: { n: number; kind: 'add' | 'drop' }[]) => call<{ message: string; commit: string | null }>('POST', 'api/catalog/links/agree', { suggestion, selection, author }),
+  catalogLinksDecline: (author: string, suggestion: string, selection: { n: number; kind: 'add' | 'drop' }[]) => call<{ message: string }>('POST', 'api/catalog/links/decline', { suggestion, selection, author }),
   catalogRuleRetire: (id: string, author: string) => call<CatalogChange>('POST', 'api/catalog/rules/retire', { id, author }),
   catalogPublicationAdd: (path: string, author: string) => call<CatalogChange>('POST', 'api/catalog/publication/add', { path, author }),
   // improve_publish p3: what is public and why, per project; the two requests; one batch answer; a rule's share.
@@ -221,9 +222,9 @@ export const api = {
   publicationAnswer: (o: { workspace: string; workflow: string; run: string; question: string; version?: string; decline: string[]; text?: string; author: string }) => call<{ ok: boolean; duplicate: boolean; message: string }>('POST', 'api/catalog/publication/answer', o),
   catalogRuleShare: (id: string, share: 'never' | 'default', author: string) => call<CatalogChange>('POST', 'api/catalog/rules/share', { id, share, author }),
   // user_catalog p8: OK / No on a statement on disclosure or the default licence; asking the publisher; what waits (the navigation's count).
-  catalogDisclosureAnswer: (n: number | 'licence', agree: boolean, author: string) => call<{ message: string }>('POST', 'api/catalog/links/disclosure', { n, agree, author }),
+  catalogDisclosureAnswer: (suggestion: string, n: number | 'licence', agree: boolean, author: string) => call<{ message: string }>('POST', 'api/catalog/links/disclosure', { suggestion, n, agree, author }),
   catalogPublicationRequest: (target: string | undefined, author: string) => call<CatalogUpkeep & { target: string }>('POST', 'api/catalog/publication/request', { target, author }),
-  catalogWaiting: () => call<{ count: number }>('GET', 'api/catalog/waiting'),
+  catalogWaiting: () => call<{ count: number; required: string[]; optional: number; complete: boolean }>('GET', 'api/catalog/waiting'),
   catalogDraftPreview: (id: string, path: string) => call<CatalogDraftPreview>('POST', `api/catalog/drafts/${encodeURIComponent(id)}/preview`, { path }),
   catalogDraftRegister: (id: string, path: string, base: number, author: string, reuseArchived = false) => call<{ message: string; commit: string; path: string; draft: CatalogDraft }>('POST', `api/catalog/drafts/${encodeURIComponent(id)}/register`, { path, base, author, reuseArchived }),
   // use_braindump_more p2: the owner's operations on a braindump's operating guidance.

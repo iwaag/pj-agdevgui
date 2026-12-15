@@ -12,8 +12,8 @@ What you can see:
 - `editor/shared/` — WFE's browser contract at the core revision `editor/CONTRACT.json` names:
   the HTTP API's response types, the workflow model, and the compilation, validation, canonical
   form and layout the page runs for a preview. The contract's documentation is
-  `docs/client-contract.md` of that core (agdev `workflow_editor/`); the HTTP API is the
-  installed WFE's (`wfe version` prints its release folder).
+  `docs/client-contract.md` of that core (agdev `core/`); the HTTP API is the
+  installed WFE's (`agdev core version` prints its release folder).
 - `scripts/deploy.sh` — builds a commit and installs it as a release; `scripts/sync-contract.sh` —
   regenerates or checks `editor/shared/` from a core revision.
 
@@ -34,6 +34,6 @@ What you can see:
 - Deploying is `scripts/deploy.sh <commit>` of a committed revision: it installs the page and the
   embed together as one release and makes it current; `scripts/deploy.sh stage <commit>` installs
   without switching, `activate <commit>` switches back. Which release the agdev origin serves at
-  `/wfe/` is the installation's (the editor-page role; `wfe summon status`).
+  `/wfe/` is the installation's (the editor-page role; `agdev core summon status`).
 - Screenshots and other evidence go in the run folder or `.local/`; tracked files carry no host
   names, addresses or credentials.

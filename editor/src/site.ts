@@ -23,16 +23,24 @@ export function hangoutHref(): string {
 export const conversationHref = (id: string) => `${hangoutHref()}?conv=${encodeURIComponent(id)}`
 
 // user_catalog p8: what waits for the owner on the Catalog page, as a count on its link (read at most once a minute).
-let waiting: { count: number; at: number } | null = null
+// ensure_notification p2: the count is the Catalog's required request IDs (the same as in the person's requests). A failed
+// read keeps the last count and marks it incomplete — never a false zero.
+let waiting: { count: number; at: number; complete: boolean; failed: boolean } | null = null
 let waitingRead: Promise<void> | null = null
-export function forgetWaiting() { waiting = null }
+export function forgetWaiting() { if (waiting) waiting = { ...waiting, at: 0 } }
 function catalogLink(): HTMLElement {
   const count = h('span.nav-count', { hidden: true })
-  const draw = () => { const n = waiting?.count ?? 0; count.textContent = String(n); count.hidden = !n; a.title = n ? `${n} thing${n === 1 ? '' : 's'} on the Catalog page wait for you` : 'Your catalog: braindumps, reviews, what is public' }
+  const draw = () => {
+    const n = waiting?.count ?? 0, partial = !!waiting && (waiting.failed || !waiting.complete)
+    count.textContent = `${n}${partial ? '?' : ''}`; count.hidden = !n && !partial
+    a.title = (n ? `${n} decision${n === 1 ? '' : 's'} on the Catalog page wait${n === 1 ? 's' : ''} for you` : 'Your catalog: braindumps, reviews, what is public') + (partial ? ` — ${waiting!.failed ? 'the last read failed; the count shown is from before' : 'a part of the Catalog could not be read'}` : '')
+  }
   const a = h('a.button', { href: '#/catalog' }, 'Catalog', count)
   draw()
   if (!waitingRead && (!waiting || Date.now() - waiting.at > 60_000))
-    waitingRead = fetch('api/catalog/waiting').then(r => r.ok ? r.json() as Promise<{ count: number }> : { count: 0 }).then(x => { waiting = { count: x.count ?? 0, at: Date.now() } }, () => { waiting = { count: 0, at: Date.now() } }).finally(() => { waitingRead = null })
+    waitingRead = fetch('api/catalog/waiting').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<{ count: number; complete?: boolean }> })
+      .then(x => { waiting = { count: x.count ?? 0, at: Date.now(), complete: x.complete !== false, failed: false } }, () => { waiting = { count: waiting?.count ?? 0, at: Date.now(), complete: waiting?.complete ?? false, failed: true } })
+      .finally(() => { waitingRead = null })
   // Every link drawn while the count is read is drawn again when it arrives.
   if (waitingRead) void waitingRead.then(draw)
   return a

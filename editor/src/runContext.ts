@@ -6,7 +6,7 @@
 //
 // - The request is the run's input file, read once and never edited here.
 // - "Add an instruction" records the existing instruction.receive op (the
-//   record a post in the request conversation or `wfe run instruct`
+//   record a post in the request conversation or `agdev core run instruct`
 //   makes): once, for this run, read by the executor at its next step.
 // - "Settings for future attempts" are the local context blocks (p14) of
 //   the workflow, the project and all projects, edited in place with the
@@ -267,7 +267,7 @@ export class RunContextCard {
         a.snapshot ? h('ul.run-ctx-sources', ...a.snapshot.sources.filter(s => s.scope !== 'run').map(s => h('li.small', `${scopeLabel(s)} — ${s.delivery}${s.sha256 ? ` ${s.sha256.slice(0, 12)}` : ''}${s.origin.file ? ` · ${s.origin.file}` : ''}${s.origin.revision !== undefined ? ` · revision ${s.origin.revision}` : ''}`)))
           : h('div', h('p.small.muted', `Unavailable: ${a.unavailable ?? 'not recorded'}`), ...(a.legacy ?? []).map(g => h('p.small', `guide ${g.path} ${g.sha256.slice(0, 12)}`)), ...(a.recorded?.sources ?? []).map(s => h('p.small', `${s.key} — ${s.delivery}${s.sha256 ? ` ${s.sha256.slice(0, 12)}` : ''} (recorded identity only)`))),
         a.snapshot ? h('details', h('summary.small', 'Exact text'), h('pre.ctx-rendered', a.snapshot.rendered)) : null)),
-      h('p.small.muted', `wfe context run ${this.deps.workflow}/${this.deps.run} prints the same comparison.`),
+      h('p.small.muted', `agdev core context run ${this.deps.workflow}/${this.deps.run} prints the same comparison.`),
       h('button.small', { type: 'button', onclick: () => void this.loadView() }, 'Read again'))
   }
 

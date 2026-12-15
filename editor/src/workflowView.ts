@@ -230,7 +230,7 @@ export function renderWorkflowView(root: HTMLElement, wsId: string, fileName: st
     h('label.field', h('span', 'Serves (which requests it is for)'), servesWhen),
     h('label.field', h('span', 'Not (belongs elsewhere)'), servesNot),
     h('label.field', h('span', 'Needs (what a request brings)'), servesNeeds),
-    h('p.small.muted', 'Read by an agent or a person choosing a workflow for a request (wfe workflows), beside the project\'s other workflows. Not part of the approved definition.'),
+    h('p.small.muted', 'Read by an agent or a person choosing a workflow for a request (agdev core workflows), beside the project\'s other workflows. Not part of the approved definition.'),
     guidesEditor.el,
     h('p.small.muted', 'Guides the project declares are given to every workflow already (Inherited); list here only this workflow\'s own.'),
     h('div.save-row', sharedSave, sharedState, h('span.small.muted', 'Saved in the draft: not used by runs until applied.')))
@@ -1026,7 +1026,7 @@ export function renderWorkflowView(root: HTMLElement, wsId: string, fileName: st
       const row = w?.rows[0]
       if (!row?.over) return
       budgetChip.textContent = `over the guides budget: ${(row.guides / 1024).toFixed(1)} of ${(w!.budget / 1024).toFixed(1)} KB`
-      budgetChip.title = 'Project and workflow guides a run is given at its start (wfe context weigh); shown, not enforced. A node\'s own text can carry what only that node needs.'
+      budgetChip.title = 'Project and workflow guides a run is given at its start (agdev core context weigh); shown, not enforced. A node\'s own text can carry what only that node needs.'
       budgetChip.hidden = false
     }, () => undefined)
   }

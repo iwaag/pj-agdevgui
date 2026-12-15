@@ -11,7 +11,7 @@ export const SUMMONPLAN_SCHEMA = 'ag.summonplan.v1'
 export const PROJECTS_SCHEMA = 'ag.projects.v1'
 export const CATALOG_REPOSITORY = 'mycatalog' // the fixed repository name, under its user
 // A user's published catalog is <STYLE_HOST>/<user>/mycatalog: naming a GitHub
-// user is enough to import that user's development style (wfe summon style).
+// user is enough to import that user's development style (agdev core summon style).
 export const STYLE_HOST = 'https://github.com'
 export const GITHUB_USER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/
 export const styleCatalogOf = (user: string) => `${STYLE_HOST}/${user}/${CATALOG_REPOSITORY}`
@@ -42,9 +42,9 @@ export const PUBLICATION_CONTRACT = 'publication/github.toml'
 // why; facts about hosts are in neither.
 export const PREFERENCES_DIR = 'preferences'
 export const preferencePath = (name: string) => `${PREFERENCES_DIR}/${name}.md`
-// The layout before user_catalog p1; never read, only recognized (wfe catalog migrate).
+// The layout before user_catalog p1; never read, only recognized (agdev core catalog migrate).
 export const OLD_LAYOUT = { marker: 'mind.yaml', schema: 'ag.mind.v1', projects: 'catalog.yaml', projectsSchema: 'ag.catalog.v1' } as const
-export const OLD_LAYOUT_PROBLEM = 'an old layout (mind.yaml, catalog.yaml, braindumps/<slug>.md): run `wfe catalog migrate`'
+export const OLD_LAYOUT_PROBLEM = 'an old layout (mind.yaml, catalog.yaml, braindumps/<slug>.md): run `agdev core catalog migrate`'
 
 // The one rule for braindumps: any braindump.md under braindumps/episodes/, at
 // any depth, is a braindump. Its folder path below braindumps/episodes/ is its
@@ -224,7 +224,7 @@ export const ROLE_NAMES = Object.keys(ROLES) as RoleName[]
 
 // adopted: already present in the installation, described after the fact;
 // summoned: to be obtained from `source` at `commit` (apply, phase 2);
-// created (cluster_building p1): made here (wfe summon create), never fetched;
+// created (cluster_building p1): made here (agdev core summon create), never fetched;
 // `source` is this installation's root repository, `commit` its first commit.
 // shared (shared_remote p1): used in place on another installation's Gitea on the LAN (`source`), at least at
 // `commit` of its default branch; registered with that origin, never copied here.
@@ -441,7 +441,7 @@ function becauseIssues(because: string[], at: string, ctx: CatalogRefs, key: 'be
     const cp = clusterPathOf(b)
     if (cp !== null) {
       if (braindumpIdOfPath(cp) === null) issues.push(err(`${key}-path`, `${at}: ${key} "${b}" is not ${CLUSTER_PREFIX}${EPISODES_DIR}/<path>/${BRAINDUMP_FILE}.`, key))
-      else if (ctx.cluster === null) issues.push(err(`${key}-cluster`, `${at}: ${key} "${b}" names the cluster's catalog, and this installation reads none (wfe catalog cluster use <url>).`, key))
+      else if (ctx.cluster === null) issues.push(err(`${key}-cluster`, `${at}: ${key} "${b}" names the cluster's catalog, and this installation reads none (agdev core catalog cluster use <url>).`, key))
       else if (ctx.cluster && !ctx.cluster.includes(cp)) issues.push(err(`${key}-missing`, `${at}: ${key} "${b}" does not exist in the cluster's catalog.`, key))
       return
     }

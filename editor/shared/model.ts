@@ -15,7 +15,7 @@ export type NodeType = typeof NODE_TYPES[number]
 export const isTalkType = (type: string): boolean => type === 'talk' || type === 'workflow__talk'
 // What a node is in a discussion (argue p4, docs/discussions.md *Activities*):
 // metadata on an ordinary node type, bound to the discussion's records by
-// `wfe discussion announce|ask|ponder|talk --node`. `talk` is a talk node;
+// `agdev core discussion announce|ask|ponder|talk --node`. `talk` is a talk node;
 // the others are do nodes. Part of the definition digest and the compiled
 // graph, like a delegate's target.
 export const ACTIVITIES = ['announce', 'ask', 'ponder', 'talk'] as const
@@ -165,7 +165,7 @@ export interface WorkflowNode {
   // improve_workflow p3 (docs/knowledge.md *On a node*): the knowledge the author points at.
   knowledge?: KnowledgeAttachment[]
   // workflow_oriented p2 (docs/contract.md *A node's guide*): what an agent must know at this node,
-  // given in full when the node starts (wfe run start answers with it). A file in the notation of
+  // given in full when the node starts (agdev core run start answers with it). A file in the notation of
   // execution.guides (a project-relative path, or <project>:<path>), or a text of its own (any value
   // that is not one path ending in .md or .txt). Outside digests and the compiled graph.
   guide?: string
@@ -324,6 +324,9 @@ export interface Project {
   // general_workflow p1: the shared workflows of the owner's catalog this project refers
   // to (scope on-reference), or gives settings of its own (any scope). Read from the file only.
   workflows?: { shared: SharedReference[] }
+  // agdev_core_redesign p8: the top-level `cli` block as written (the project's own CLI help), unread here;
+  // shared/commands.ts reads it beside the services' operations, so a mistake in it is a diagnostic, never a shape issue.
+  cli?: unknown
 }
 export interface ProjectService {
   id: string
@@ -335,8 +338,14 @@ export interface ProjectService {
   health: string // '' or an HTTP path on `port` that must answer below 500
   watch: string[] // project-relative paths; empty = any change of the branch restarts it
   // service_needs p1: names of the secrets it needs. The owner sets each value for this project and service
-  // (wfe services secret set); the node gives them to the process as environment variables of these names.
+  // (agdev core services secret set); the node gives them to the process as environment variables of these names.
   secrets: string[]
+  // ensure_notification p3: '' or an HTTP path on `port` where the service lists the person's open requests it owns
+  // (docs/person-requests.md *Service providers*); WFE's collector reads it as its own scope.
+  requests?: string
+  // agdev_core_redesign p2: the `cli` block as written, unread here; shared/commands.ts reads it so that
+  // a mistake in it is a diagnostic of the commands, never a shape issue of the project or the service.
+  cli?: unknown
 }
 export const SERVICE_SECRET_NAME = /^[A-Z][A-Z0-9_]*$/
 export const SERVICE_ID = /^[a-z][a-z0-9-]{0,31}$/
@@ -519,7 +528,7 @@ export function workflowFromData(raw: unknown): { workflow: Workflow; issues: Sh
         if (str(x, 'note')) a.note = str(x, 'note')
         if (x.findings !== undefined && x.findings !== null) {
           const refs = list(x, 'findings', p, issues).flatMap((f, j) => {
-            if (!isRecord(f)) { issues.push({ path: `${p}.findings[${j}]`, message: 'expected a mapping with id, repository, commit, path and sha256 (wfe knowledge ref)' }); return [] }
+            if (!isRecord(f)) { issues.push({ path: `${p}.findings[${j}]`, message: 'expected a mapping with id, repository, commit, path and sha256 (agdev core knowledge ref)' }); return [] }
             const r: KnowledgeRef = { id: str(f, 'id') ?? '', repository: str(f, 'repository') ?? '', commit: str(f, 'commit') ?? '', path: str(f, 'path') ?? '', sha256: str(f, 'sha256') ?? '' }
             for (const k of ['title', 'summary', 'status'] as const) if (str(f, k)) r[k] = str(f, k)
             return [r]
@@ -664,9 +673,12 @@ export function projectFromData(raw: unknown): { project: Project; issues: Shape
         cwd: v.cwd === undefined || v.cwd === null ? '.' : text(v, 'cwd', path, issues), port, health: text(v, 'health', path, issues),
         watch: v.watch === undefined || v.watch === null ? [] : stringList(v, 'watch', path, issues),
         secrets: v.secrets === undefined || v.secrets === null ? [] : stringList(v, 'secrets', path, issues),
+        ...(v.requests !== undefined && v.requests !== null ? { requests: text(v, 'requests', path, issues) } : {}),
+        ...(v.cli !== undefined && v.cli !== null ? { cli: v.cli } : {}),
       }]
     })
   }
+  if (raw.cli !== undefined && raw.cli !== null) p.cli = raw.cli
   if (raw.workflows !== undefined && raw.workflows !== null) {
     const wf = map(raw, 'workflows', '$', issues)
     const items = wf.shared === undefined || wf.shared === null ? [] : Array.isArray(wf.shared) ? wf.shared : (issues.push({ path: '$.workflows.shared', message: 'expected a list of shared workflow ids or {id, repositories, execution}' }), [])

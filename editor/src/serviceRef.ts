@@ -1,4 +1,4 @@
-// A wait on a project service (big_long_task p1): `wfe run wait … --external
+// A wait on a project service (big_long_task p1): `agdev core run wait … --external
 // service:<project>/<service>[/<path>]` names the service logically — no host
 // or port in the record — and the views resolve it to where that service
 // answers now (api/services), as a link. An http(s) reference links as it is.

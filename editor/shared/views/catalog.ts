@@ -116,8 +116,13 @@ export interface CatalogView {
 }
 
 // user_catalog p8 decision 17: everything that waits for the owner, at the top of the page; the count is on the navigation.
-export interface WaitingItem { kind: 'answer' | 'links' | 'disclosure' | 'licence' | 'publisher' | 'publication' | 'nodes'; braindump?: string; title: string; detail?: string; href?: string; ask?: { draft: string; id: string }; n?: number | 'licence'; question?: PublisherQuestion }
-export interface WaitingView { count: number; items: WaitingItem[] }
+// ensure_notification p2: each group names its items (`refs`, shared/catalogItems.ts) and which of them the person is
+// needed for (`required`: request IDs of the person's requests). A group without `required` is optional material:
+// it stays available here but is not counted as waiting. `fact`: information only (a changed public list).
+export interface WaitingItem { kind: 'answer' | 'links' | 'disclosure' | 'licence' | 'publisher' | 'publication' | 'nodes'; braindump?: string; title: string; detail?: string; href?: string; ask?: { draft: string; id: string }; n?: number | 'licence'; question?: PublisherQuestion; refs?: string[]; required?: string[]; fact?: boolean }
+// count: distinct required request IDs (the Catalog subset of GET api/person/requests); optional: optional items;
+// complete: false when a reader failed (its last items are kept, never read as none).
+export interface WaitingView { count: number; items: WaitingItem[]; required?: string[]; optional?: number; complete?: boolean; readers?: Record<string, { state: string; error: string | null; items: number }> }
 
 // The owner's challenges as the Catalog page lists them; the challenge pages
 // and api/challenges are where a challenge is read and written.

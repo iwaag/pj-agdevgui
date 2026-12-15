@@ -9,6 +9,7 @@ import { EXPECTATION_KEYS, EXPECTATION_STRENGTHS, type Vocabulary } from './expe
 import { knowledgeProblems } from './knowledge.ts'
 import { MACHINE_CONDITIONS, isMachineCondition } from './cycle.ts'
 import { methodRefProblem } from './method.ts'
+import { projectCommands } from './commands.ts'
 
 // What the project offers to resolve references against. Supplied by the
 // service from .gitmodules, Git state and the workflow directory.
@@ -208,7 +209,7 @@ export function validateWorkflow(w: Workflow, ctx: ValidationContext = {}): Issu
     // state, never an issue here, and nothing gates on any of it.
     for (const p of knowledgeProblems(n.knowledge ?? [])) issues.push((p.severity === 'error' ? err : warn)(p.code, `Node "${id}": ${p.message}`, { node: id }))
     if (n.specializes) {
-      if (!REVISION.test(n.specializes.revision)) issues.push(err('specializes-revision', `Node "${id}" specializes examples of revision "${n.specializes.revision}"; expected a revision such as r1 (wfe run revisions).`, { node: id }))
+      if (!REVISION.test(n.specializes.revision)) issues.push(err('specializes-revision', `Node "${id}" specializes examples of revision "${n.specializes.revision}"; expected a revision such as r1 (agdev core run revisions).`, { node: id }))
       if (!n.specializes.examples.length) issues.push(err('specializes-examples', `Node "${id}" declares specializes without the example node ids it replaces.`, { node: id }))
       if (n.example) issues.push(err('specializes-example', `Node "${id}" is both an example and a replacement of examples; a replacement is concrete work.`, { node: id }))
     }
@@ -307,13 +308,18 @@ export function validateProject(p: Project): Issue[] {
     if (sv.port !== null && (sv.port < 1 || sv.port > 65535)) bad('service-port', `port ${sv.port} is not a port (1 to 65535).`)
     if (sv.health && !sv.health.startsWith('/')) bad('service-health', `health "${sv.health}" must be an HTTP path starting with "/".`)
     if (sv.health && sv.port === null) bad('service-health', 'health needs port (the port the path is asked on).')
+    if (sv.requests && !sv.requests.startsWith('/')) bad('service-requests', `requests "${sv.requests}" must be an HTTP path starting with "/".`)
+    if (sv.requests && sv.port === null) bad('service-requests', 'requests needs port (the port the path is asked on).')
     sv.watch.forEach(w => { if (normalizeRepoPath(w) === null) bad('service-path', `watch "${w}" must be a project-relative path without "..".`) })
     sv.secrets.forEach((n, i) => {
-      if (!SERVICE_SECRET_NAME.test(n)) bad('service-secret', `secret "${n}" is not a name (${SERVICE_SECRET_NAME.source}): secrets lists names only, the owner sets the values (wfe services secret set).`)
+      if (!SERVICE_SECRET_NAME.test(n)) bad('service-secret', `secret "${n}" is not a name (${SERVICE_SECRET_NAME.source}): secrets lists names only, the owner sets the values (agdev core services secret set).`)
       else if (n.startsWith('AGDEV_')) bad('service-secret', `secret "${n}": names starting with AGDEV_ are the system's own.`)
       else if (sv.secrets.indexOf(n) !== i) bad('service-secret', `secret "${n}" is listed twice.`)
     })
   }
+  // agdev_core_redesign p2: the commands' diagnostics are warnings of field `cli`: they never block a save,
+  // and never reach the `services` errors that keep a service from starting (server/services.ts).
+  for (const d of projectCommands(p).diagnostics) issues.push(warn(d.code, `${d.field}: ${d.message}`, { field: 'cli' }))
   const w = p.workspace
   if (w) {
     const bad = (what: string, raw: string) => { const r = workspaceRelPath(raw); if (typeof r !== 'string') issues.push(err('workspace-path', `workspace.${what}: ${r.problem}.`, { field: 'workspace' })) }

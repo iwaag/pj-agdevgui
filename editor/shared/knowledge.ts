@@ -29,10 +29,10 @@ export function knowledgeProblems(list: KnowledgeAttachment[]): KnowledgeProblem
       categories.add(a.category)
     }
     for (const f of a.findings ?? []) {
-      if (!f.id || !QUALIFIED_ID.test(f.id)) { err('knowledge-finding-id', `knowledge finding "${f.id ?? ''}" is not <collection>#<id> (wfe knowledge ref prints a whole reference).`); continue }
+      if (!f.id || !QUALIFIED_ID.test(f.id)) { err('knowledge-finding-id', `knowledge finding "${f.id ?? ''}" is not <collection>#<id> (agdev core knowledge ref prints a whole reference).`); continue }
       if (ids.has(f.id)) err('knowledge-finding-duplicate', `knowledge selects ${f.id} twice; a finding is selected once, under one category.`)
       ids.add(f.id)
-      if (!f.repository || !f.path) err('knowledge-finding-source', `knowledge finding ${f.id} needs its repository and path (wfe knowledge ref ${f.id}).`)
+      if (!f.repository || !f.path) err('knowledge-finding-source', `knowledge finding ${f.id} needs its repository and path (agdev core knowledge ref ${f.id}).`)
       if (!f.commit || !COMMIT.test(f.commit)) err('knowledge-finding-commit', `knowledge finding ${f.id} has commit "${f.commit ?? ''}"; a selection names the revision it was read at.`)
       if (!f.sha256 || !SHA256.test(f.sha256)) err('knowledge-finding-sha256', `knowledge finding ${f.id} has sha256 "${f.sha256 ?? ''}"; expected the document's 64 hex digits.`)
     }

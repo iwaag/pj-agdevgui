@@ -1,7 +1,8 @@
 #!/bin/sh
 # Regenerates editor/shared/ — WFE's browser contract, vendored — from a core revision, or
 # compares the vendored copy with one. editor/shared/ is generated: change the contract in the
-# core (agdev workflow_editor/shared/, docs/client-contract.md), then regenerate here.
+# core (agdev core/shared/ — workflow_editor/shared/ before agdev_core_redesign p7 —, docs/client-contract.md),
+# then regenerate here.
 #
 #   scripts/sync-contract.sh <core checkout> [<rev>]          regenerate from <rev> (default: the core's HEAD)
 #   scripts/sync-contract.sh --check <core checkout> [<rev>]  exit 1 when editor/shared/ differs from <rev>
@@ -25,10 +26,15 @@ git clone -q --shared --no-checkout "$core" "$tmp/core"
 git -C "$tmp/core" checkout -q --detach "$rev"
 origin=$(git -C "$core" remote get-url origin 2>/dev/null || true)
 [ -n "$origin" ] && git -C "$tmp/core" remote set-url origin "$origin"
-ln -s "$here/editor/node_modules" "$tmp/core/workflow_editor/node_modules"
+# The core package of that revision: the one top-level folder with a package.json (workflow_editor/ before the
+# move to core/, agdev_core_redesign p7). Exactly one, else stop.
+pkgs=$(cd "$tmp/core" && ls -d */package.json 2>/dev/null | sed 's#/package.json##')
+[ "$(printf '%s\n' $pkgs | grep -c .)" = 1 ] || { echo "core $rev has $(printf '%s ' $pkgs)as packages; expected exactly one" >&2; exit 1; }
+pkg="$tmp/core/$pkgs"
+ln -s "$here/editor/node_modules" "$pkg/node_modules"
 if [ $check = 1 ]; then
-  node "$tmp/core/workflow_editor/scripts/client-surface.ts" compare "$here/editor"
+  node "$pkg/scripts/client-surface.ts" compare "$here/editor"
 else
-  node "$tmp/core/workflow_editor/scripts/client-surface.ts" export "$here/editor"
+  node "$pkg/scripts/client-surface.ts" export "$here/editor"
   echo "now: cd editor && npm run check, then commit editor/shared and editor/CONTRACT.json"
 fi

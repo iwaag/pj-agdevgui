@@ -152,7 +152,7 @@ export function renderSharedView(root: HTMLElement, parts: string[]): ViewHandle
       v.fragments.length ? h('div.fragment-list', v.fragments.map(f => h('div.fragment-item', { dataset: { fragment: f.def.id } },
         h('div.row', h('a', { href: sharedHref('fragment', f.def.id) }, h('strong', f.def.name || f.def.id)), h('code.small', f.def.id), h('span.chip', `r${f.def.revision}`), publishedChip(publishedOf(pub.map, 'fragment', f.def.id), f.def.revision), originChip(f.def), markChip(f.def), h('span.small.muted', `${f.def.entry} … ${f.def.exit}`)),
         fragmentRow(f.def, L),
-        h('div.small', h('span.muted', 'Used in: '), f.usedBy.length ? h('span.chips', f.usedBy.map(u => h('a.chip', { href: useHref(u), title: specWords(u) || 'as the fragment has it' }, useLabel(u), specWords(u) ? h('span.small', ` · ${specWords(u)}`) : null))) : h('span.muted', 'no workflow puts it at a position (a run may, with wfe run adjust --fragment)'))))) : h('p.muted', 'No fragments.')))
+        h('div.small', h('span.muted', 'Used in: '), f.usedBy.length ? h('span.chips', f.usedBy.map(u => h('a.chip', { href: useHref(u), title: specWords(u) || 'as the fragment has it' }, useLabel(u), specWords(u) ? h('span.small', ` · ${specWords(u)}`) : null))) : h('span.muted', 'no workflow puts it at a position (a run may, with agdev core run adjust --fragment)'))))) : h('p.muted', 'No fragments.')))
     main.append(h('p.small.muted.d-only', `${v.projects.length} projects read here. A project's own workflow file of the same id wins over a shared one (the project's knowledge).`))
   }
 

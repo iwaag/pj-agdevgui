@@ -119,12 +119,12 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
   const remote = !!d.target.instance
   const canRevise = !remote || !!c.remote?.corrections
   const read = remote
-    ? (rm?.repository && rm.commit ? `git fetch ${rm.repository} ${rm.commit}, then git show ${rm.commit}:<path>; wfe delegate verify ${run} ${d.id} checks the manifest's hashes against that commit` : `the result names no fetchable commit: read it on its installation's run view${rm?.url ? ` (${rm.url})` : ''}`)
-    : `wfe delegate file ${run} ${d.id} <path>`
+    ? (rm?.repository && rm.commit ? `git fetch ${rm.repository} ${rm.commit}, then git show ${rm.commit}:<path>; agdev core delegate verify ${run} ${d.id} checks the manifest's hashes against that commit` : `the result names no fetchable commit: read it on its installation's run view${rm?.url ? ` (${rm.url})` : ''}`)
+    : `agdev core delegate file ${run} ${d.id} <path>`
   const revise = (what: string) => canRevise
-    ? `return it to the same child: wfe delegate revise ${run} ${d.id} --instruction "${what}" --reason "…" (the child adds and performs the missing work; its next completion comes back as a new result)`
+    ? `return it to the same child: agdev core delegate revise ${run} ${d.id} --instruction "${what}" --reason "…" (the child adds and performs the missing work; its next completion comes back as a new result)`
     : `${d.target.instance} has not said it applies corrections over the agdev link, so "${what}" cannot be returned to the same run from here: reject the result (dispose --disposition rejected) and dispatch a replacement, or ask on that installation`
-  const inspect = `inspect it first: wfe delegate show ${run} ${d.id}; ${read}`
+  const inspect = `inspect it first: agdev core delegate show ${run} ${d.id}; ${read}`
 
   // ---- delivery evidence (cluster_teamwork p3) ----
   // Three different facts: what the producer's result declares (identity,
@@ -141,7 +141,7 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
       expectations: [],
       summary: `${d.id}: the shared output ${x.id} the result names is not verified on this host (${x.status})`,
       repair: [
-        ...(x.status === 'unavailable' ? [`wait until the share answers (wfe share list), then wfe delegate verify ${run} ${d.id} and record what you consume (wfe run input ${run} <node> --ref ${o?.ref ?? '<ref>'})`] : [`ask the child about it (wfe delegate instruct ${run} ${d.id} …) or return it (wfe delegate revise …)`]),
+        ...(x.status === 'unavailable' ? [`wait until the share answers (agdev core share list), then agdev core delegate verify ${run} ${d.id} and record what you consume (agdev core run input ${run} <node> --ref ${o?.ref ?? '<ref>'})`] : [`ask the child about it (agdev core delegate instruct ${run} ${d.id} …) or return it (agdev core delegate revise …)`]),
         `if you judge from another source instead (for example the producer's Git commit), judge with --yes and say in the note which source you used and that the publication was not verified here: that is an alternative source, not a verified consumption of ${x.id}`,
       ],
     })
@@ -154,7 +154,7 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
   let deliverable = false
   if (!fr || !c.graph) {
     checks.push(remote
-      ? { code: 'presentation-missing', status: 'unknown', facts: [`the child's record is on installation ${d.target.instance} and is not read here: whether it presented its result is not known (neither verified nor missing)${rm?.url ? `; its run view: ${rm.url}` : ''}`], expectations: expectationsOf(c.catalog, ['present', 'work']), summary: `${d.id}: whether the remote child presented its result is not known here`, repair: [`look at the remote run's view${rm?.url ? ` (${rm.url})` : ''} or ask the child (wfe delegate instruct/answer); when the result needs no presentation, judge with --yes and say why in the note`] }
+      ? { code: 'presentation-missing', status: 'unknown', facts: [`the child's record is on installation ${d.target.instance} and is not read here: whether it presented its result is not known (neither verified nor missing)${rm?.url ? `; its run view: ${rm.url}` : ''}`], expectations: expectationsOf(c.catalog, ['present', 'work']), summary: `${d.id}: whether the remote child presented its result is not known here`, repair: [`look at the remote run's view${rm?.url ? ` (${rm.url})` : ''} or ask the child (agdev core delegate instruct/answer); when the result needs no presentation, judge with --yes and say why in the note`] }
       : { code: 'presentation-missing', status: 'unknown', facts: ['the child\'s record as of this result could not be read'], expectations: expectationsOf(c.catalog, ['present', 'work']), summary: `${d.id}: whether the child presented its result is unknown (its record is not readable)`, repair: [inspect] })
   } else {
     const changedBy: Record<string, string[]> = {}
@@ -183,7 +183,7 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
       if (pres.length && work.length) facts.push(`${list(uncovered)} completed after the latest presentation: an earlier page does not cover later work`)
       checks.push({
         code: 'presentation-missing', status: 'missing', facts, expectations: expectationsOf(c.catalog, ['present', 'work']),
-        summary: `${d.id} (${childRun}) completed ${work.length ? list(uncovered.length ? uncovered : work) : 'its result'}${shown.length ? ` with ${few(shown, 2)}` : ''} and presented nothing → wfe delegate revise ${run} ${d.id} --instruction "present … through a present node, then plan its cleanup"`,
+        summary: `${d.id} (${childRun}) completed ${work.length ? list(uncovered.length ? uncovered : work) : 'its result'}${shown.length ? ` with ${few(shown, 2)}` : ''} and presented nothing → agdev core delegate revise ${run} ${d.id} --instruction "present … through a present node, then plan its cleanup"`,
         repair: [inspect, revise('present the result through a present node of its own (register, start, ask the person through me), and plan its cleanup')],
       })
     } else checks.push({ code: 'presentation-missing', status: 'ok', facts: [...facts, ...(covering.length ? [`${list(covering.map(p => p.id))} registered after the last work`] : [])], expectations: expectationsOf(c.catalog, ['present', 'work']), summary: '', repair: [] })
@@ -232,9 +232,9 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
       facts.push(`no answer from ${person ?? 'the person'} about this result is traceable: a confirmation node, a decision or an agent's answer alone does not show that they reviewed it`)
       checks.push({
         code: 'review-unrecorded', status: 'unknown', facts, expectations: [],
-        summary: `${d.id} accepts: person, and no answer from ${person ?? 'the person'} about this result is traceable → relay their actual answer, or ask them (wfe run ask … --to ${person ?? '<person>'})`,
-        repair: [`if ${person ?? 'the person'} answered elsewhere (the conversation), relay their words: wfe run answer ${run} <q> --from ${person ?? '<person>'} --source-message <id>, then name them (--because answer:<q>)`,
-          `ask them about the child's result (its presentation link, or what it produced): wfe run ask ${run} <node> --to ${person ?? '<person>'} --question "…"`],
+        summary: `${d.id} accepts: person, and no answer from ${person ?? 'the person'} about this result is traceable → relay their actual answer, or ask them (agdev core run ask … --to ${person ?? '<person>'})`,
+        repair: [`if ${person ?? 'the person'} answered elsewhere (the conversation), relay their words: agdev core run answer ${run} <q> --from ${person ?? '<person>'} --source-message <id>, then name them (--because answer:<q>)`,
+          `ask them about the child's result (its presentation link, or what it produced): agdev core run ask ${run} <node> --to ${person ?? '<person>'} --question "…"`],
       })
     }
   }
@@ -265,9 +265,9 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
     if (stopped.length) facts.push(`stopped: ${list(stopped.map(p => `${p.id} (${p.state}${roundsUsing(parent, nowRec, p.id).length ? `; kept for human review ${list(roundsUsing(parent, nowRec, p.id).map(v => v.id))}, which starts it again` : ''})`))}`)
     if (forgotten.length) checks.push({
       code: 'presentation-serving', status: 'serving', facts, expectations: expectationsOf(c.catalog, ['cleanup']),
-      summary: `${d.id}: the child's ${list(forgotten)} still serving after its review with no cleanup → ask the child to stop it (wfe delegate revise …), or relay the person's request to keep it`,
+      summary: `${d.id}: the child's ${list(forgotten)} still serving after its review with no cleanup → ask the child to stop it (agdev core delegate revise …), or relay the person's request to keep it`,
       repair: [`if the review is finished, ask the child for its cleanup: ${revise(`stop ${list(forgotten)} in a cleanup node and verify it stopped`)}`,
-        'if the person asked for the page to stay available, relay their words to the child (wfe delegate revise/instruct with --because) so it records who stops it later (wfe present keep)',
+        'if the person asked for the page to stay available, relay their words to the child (agdev core delegate revise/instruct with --because) so it records who stops it later (agdev core present keep)',
         'nothing here stops a page by itself; never stop the child\'s page from this run'],
     })
     else checks.push({ code: 'presentation-serving', status: 'ok', facts, expectations: expectationsOf(c.catalog, ['cleanup']), summary: '', repair: [] })
@@ -283,7 +283,7 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
       const docs = empty.map(id => `${runFolder(fr)}/${c.graph!.nodes[id].step!.output}`)
       checks.push({
         code: 'document-missing', status: 'missing', facts: [`${list(empty)} completed with no document (${few(docs)} not written)`], expectations: [],
-        summary: `${d.id} (${childRun}) completed ${list(empty)} with no ${few(docs, 2)} → wfe delegate revise ${run} ${d.id} --instruction "write ${docs[0]}"`,
+        summary: `${d.id} (${childRun}) completed ${list(empty)} with no ${few(docs, 2)} → agdev core delegate revise ${run} ${d.id} --instruction "write ${docs[0]}"`,
         repair: [inspect, revise(`write ${list(docs)} (the step completed without it)`)],
       })
     } else if (Object.keys(fr.nodes).some(id => c.graph!.nodes[id]?.step && fr.nodes[id].state === 'completed')) checks.push({ code: 'document-missing', status: 'ok', facts: ['every completed documentation step has its document'], expectations: [], summary: '', repair: [] })
@@ -298,7 +298,7 @@ export function assessResult(parent: RunRecord, d: Delegation, ev: DelegationEve
   }
   const integrations = (c.now ?? fr)?.integrations?.map(i => `integrated at ${i.at} from decision ${i.decision}: ${list(i.repositories.map(r => `${r.path} ${r.method}${r.result ? ` → ${r.result.slice(0, 10)}` : ''}`))}`) ?? []
   // ---- the claim beside the evidence (tidy p2) ----
-  const { claim, evidence, inspect: questions } = claimBeside(ev.manifest ?? null, { frozen: fr, authored: c.authored, now: c.now, changed: c.changed, removed: c.removed, reportRefs: c.reportRefs, remoteOutputs: c.remoteOutputs, who: 'the child' }, read, canRevise ? `wfe delegate revise ${run} ${d.id} --instruction "…" --reason "…"` : null)
+  const { claim, evidence, inspect: questions } = claimBeside(ev.manifest ?? null, { frozen: fr, authored: c.authored, now: c.now, changed: c.changed, removed: c.removed, reportRefs: c.reportRefs, remoteOutputs: c.remoteOutputs, who: 'the child' }, read, canRevise ? `agdev core delegate revise ${run} ${d.id} --instruction "…" --reason "…"` : null)
 
   const latest = latestResult(d)
   return {
@@ -351,7 +351,7 @@ export function claimBeside(m: ResultManifest | null, c: { frozen: RunRecord | n
   if (remoteOut.length) {
     const seen = new Map((c.remoteOutputs ?? []).map(x => [x.id, x]))
     const p = remoteOut[0].producer
-    evidence.push(`published outputs (declared by the producer's result; produced by ${p.instance} ${p.project}/${p.workflow} ${p.run}): ${list(remoteOut.map(o => { const x = seen.get(o.id); return `${o.id} "${o.title}" at ${o.ref} (manifest ${o.manifest.slice(0, 19)}…, ${o.count} files, ${o.bytes} bytes) — consumer verification here: ${x ? `${x.status.toUpperCase()}: ${x.detail}` : 'not checked'}` }))}; wfe delegate verify hashes every file; whether the content satisfies the request is your judgement`)
+    evidence.push(`published outputs (declared by the producer's result; produced by ${p.instance} ${p.project}/${p.workflow} ${p.run}): ${list(remoteOut.map(o => { const x = seen.get(o.id); return `${o.id} "${o.title}" at ${o.ref} (manifest ${o.manifest.slice(0, 19)}…, ${o.count} files, ${o.bytes} bytes) — consumer verification here: ${x ? `${x.status.toUpperCase()}: ${x.detail}` : 'not checked'}` }))}; agdev core delegate verify hashes every file; whether the content satisfies the request is your judgement`)
   } else evidence.push(outputs.length ? `published outputs: ${list(outputs.map(o => `${o.id} "${o.title}" at ${o.ref} (${o.digest.slice(0, 19)}…, ${o.count} files)`))}` : m?.remote ? 'published outputs: none (the result names none)' : 'published outputs: none')
   if (c.reportRefs?.missing.length) evidence.push(`the report names ${c.reportRefs.missing.length} of ${c.reportRefs.named} paths that are not in ${c.who}'s copy: ${few(c.reportRefs.missing, 4)} (moved on purpose, elsewhere, or missing: look)`)
   const context = workContext({ templates: fr ? templatesOf(fr, c.authored) : [], changed: changedPaths, removed, outputs: outputs.map(o => o.id) })
@@ -376,7 +376,7 @@ export function assessmentReminders(as: Assessment[]): Reminder[] {
   return out
 }
 
-// The assessment as text (wfe delegate show, take-up, the brief).
+// The assessment as text (agdev core delegate show, take-up, the brief).
 export function assessmentLines(a: Assessment, indent = '  '): string[] {
   const mark: Record<CheckStatus, string> = { ok: 'ok', missing: 'MISSING', serving: 'SERVING', unknown: 'UNKNOWN', deferred: 'DEFERRED' }
   // tidy p2: what needs acting on first, then the claim beside the evidence,

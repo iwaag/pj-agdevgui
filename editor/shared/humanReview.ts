@@ -88,12 +88,16 @@ export interface ReviewRound {
   summary: string
   responsible: string // the agent the outcome goes back to
   reviewer: string | null // the person it waits for
+  // ensure_notification p1 (shared/assignment.ts): why the person decides this round, who asked and for whom.
+  assignment?: import('./assignment.ts').Assignment
+  // ensure_notification p1: corrections of the addressee of an open round (review.reassign), oldest first.
+  reassigned?: { from: string | null; to: string; because: string; evidence: string[]; at: string; by: string; seq: number }[]
   subjects: ReviewSubject[]
-  // workflow_oriented p3: the drafts this round presented, by hash (wfe review prepare --draft): a put of a
+  // workflow_oriented p3: the drafts this round presented, by hash (agdev core review prepare --draft): a put of a
   // shared workflow from make-workflow is accepted only for the text the person approved (server/sharedGuard.ts).
   drafts?: { path: string; sha256: string; bytes: number; id?: string; kind?: 'workflow' | 'fragment' }[]
   // workflow_oriented p3 ex2: the project the round names as where the presented workflow is tried
-  // (wfe review prepare --trial): a reference there is written by the service only for it.
+  // (agdev core review prepare --trial): a reference there is written by the service only for it.
   trial?: string
   state: ReviewState
   starts: { n: number; at: string; by: string; via: string; seq: number }[]
@@ -166,7 +170,7 @@ export function reviewStateText(r: ReviewRound): string {
   return STATE_WORDS[r.state]
 }
 
-// One line per round, for briefs, `wfe review list` and messages.
+// One line per round, for briefs, `agdev core review list` and messages.
 export function roundLine(r: ReviewRound): string {
   const who = r.decision ? ` — ${r.decision.outcome === 'approved' ? 'approved' : 'changes requested'} by ${r.decision.by}${r.decision.synthetic ? ' (synthetic check actor)' : ''}${r.decision.relayed ? ` (relayed by ${r.decision.relayed.by})` : ''}` : r.reviewer ? `, for ${r.reviewer}` : ''
   return `${r.id} on ${r.node}: ${reviewStateText(r)}${who}; ${r.subjects.length} subject${r.subjects.length === 1 ? '' : 's'} (${r.subjects.map(subjectLabel).join(', ')})`

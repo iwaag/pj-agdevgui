@@ -130,7 +130,7 @@ export function renderNodesView(root: HTMLElement): ViewHandle {
         TEMPLATE_TYPES.map(t => h('option', { value: t, selected: t === d.content.type }, `${TYPE_LABEL[t]} (${t})`)))),
       h('label.field', h('span', 'Description — for the agent performing it: what to do and record'), h('textarea', { rows: 5, value: d.content.description, 'aria-label': 'Template description', oninput: set('description') })),
       h('p.muted.small', 'Copied into the node\'s description when the template is used. The node then runs like any node of its type.'),
-      h('label.field', h('span', 'Guide — given to the agent when the node starts (wfe run start), in full'), h('textarea', { rows: 4, value: d.content.guide ?? '', 'aria-label': 'Template guide', oninput: (e: Event) => { const v = (e.target as HTMLTextAreaElement).value; if (v.trim()) d.content.guide = v; else delete d.content.guide; refresh() } })),
+      h('label.field', h('span', 'Guide — given to the agent when the node starts (agdev core run start), in full'), h('textarea', { rows: 4, value: d.content.guide ?? '', 'aria-label': 'Template guide', oninput: (e: Event) => { const v = (e.target as HTMLTextAreaElement).value; if (v.trim()) d.content.guide = v; else delete d.content.guide; refresh() } })),
       h('p.muted.small', 'What an agent must know only at this activity: kept out of every run\'s start and copied into the node. A text of its own, or one file the project has (agent/<workflow>/<node>.md).'),
       h('label.field', h('span', 'Expectation — for whoever designs the workflow: how you expect this to appear'), h('textarea', { rows: 3, value: d.content.expectation, 'aria-label': 'Template expectation', oninput: set('expectation') })),
       h('p.muted.small', 'Agents planning a run are told that you recognize this activity as a distinct step and generally expect it as a visible node when it is relevant. They still decide whether and where.'),
@@ -228,7 +228,7 @@ export function renderNodesView(root: HTMLElement): ViewHandle {
   }
 
   // use_braindump_more p4: the policy and the tag vocabulary beside the templates, read-only
-  // here (adopted on a braindump's card, or edited with wfe nodes policy / wfe nodes tags).
+  // here (adopted on a braindump's card, or edited with agdev core nodes policy / agdev core nodes tags).
   function definitions(): HTMLElement | null {
     if (view?.state !== 'ok') return null
     const c = view.catalog
@@ -239,7 +239,7 @@ export function renderNodesView(root: HTMLElement): ViewHandle {
       c.policy ? h('details', h('summary.small', `Node policy revision ${c.policy.revision} · ${c.policy.by} · ${when(c.policy.updated)}`), h('pre.small', c.policy.text), c.policy.grounds?.length ? h('p.small.muted', `Grounds: ${grounds(c.policy.grounds)}`) : null)
         : h('p.small.muted', 'No node policy: runs are given the general meaning of the templates.'),
       h('ul.small', Object.entries(v).map(([k, x]) => { const t = c.tags?.find(y => y.key === k); return h('li', { title: x.meaning }, h('code', k), ` r${x.revision ?? 0} · ${x.about} · ${x.label}`, t ? h('span.muted', ` — adopted wording by ${t.by}${t.grounds?.length ? `; ${grounds(t.grounds)}` : ''}`) : h('span.muted', ' — WFE\'s default wording')) })),
-      h('p.small.muted.d-only', 'A run is given the policy and these meanings as they are when it is created, and keeps them. Change them by adopting a proposal on a braindump\'s card (Catalog), or with wfe nodes policy set / wfe nodes tags set.'))
+      h('p.small.muted.d-only', 'A run is given the policy and these meanings as they are when it is created, and keeps them. Change them by adopting a proposal on a braindump\'s card (Catalog), or with agdev core nodes policy set / agdev core nodes tags set.'))
   }
 
   function render() {

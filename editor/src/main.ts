@@ -82,8 +82,10 @@ function route() {
   } else if (parts[0] === 'mind') {
     location.replace('#/catalog') // the page's name before user_catalog p1
     return
-  } else if (parts[0] === 'catalog') {
-    current = renderCatalogView(app, parts[1] === 'braindump' && parts[2] ? { braindump: parts.slice(2).join('/') } : {})
+  } else if (parts[0] === 'catalog' || parts[0]?.startsWith('catalog?')) {
+    // ensure_notification p2: #/catalog?item=<ref> opens the Catalog at that exact item (a request's link)
+    const item = /^#\/catalog\?item=([^&]*)/.exec(location.hash)?.[1]
+    current = renderCatalogView(app, item ? { item: decodeURIComponent(item) } : parts[1] === 'braindump' && parts[2] ? { braindump: parts.slice(2).join('/') } : {})
   } else if (parts[0] === 'shared' && parts[1] === 'new' && (parts[2] === 'workflow' || parts[2] === 'fragment')) {
     current = renderSharedEditor(app, { kind: parts[2], new: true, ...(parts[3] === 'from' && parts[4] ? { from: parts[4] } : {}) })
   } else if (parts[0] === 'shared' && parts[1] === 'adopt') {
