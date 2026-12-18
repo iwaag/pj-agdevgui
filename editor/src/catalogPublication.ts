@@ -287,48 +287,77 @@ export function publicationPanel(host: PublicationHost): PublicationPanel {
     return h('div.row.pub-other', h('button.small', { title: 'Something not listed here: say it in words; the publisher reads it and asks you once on what it would publish', onclick: () => { forms.set(key, { kind: 'propose', project, items: [], revision: f.sourceRev }); row.draw() } }, 'Propose something else for publication'))
   }
 
-  // ---- the publisher's question: one batch answer --------------------------------------------------------------
+  // ---- the publisher's question: one structured choice (fixes/stall p3) -----------------------------------------
+  // A bound question is answered with an explicit mode on exactly the binding shown (version, digest, question event):
+  // approve all, decline all, or a selection naming every item. Pending ticks are kept per binding: a changed binding
+  // clears them and says so. A question whose evidence is missing shows why and offers no words in its place.
   let questions: PublisherQuestion[] = []
-  const answers = new Map<string, { el: HTMLElement; q: PublisherQuestion; declined: Set<string>; draw: () => void; done?: boolean }>()
+  type Pending = { el: HTMLElement; q: PublisherQuestion; binding: string; approved: Set<string>; draw: () => void; note?: string }
+  const answers = new Map<string, Pending>()
+  const bindingKey = (q: PublisherQuestion) => q.binding ? `${q.binding.digest}@${q.binding.event}` : q.proposalProblem ? 'blocked' : 'words'
   function answerEl(q: PublisherQuestion): HTMLElement {
     const id = `${q.workspace}/${q.workflow}/${q.run}#${q.question.id}`
+    const key = bindingKey(q)
     const known = answers.get(id)
-    if (known && known.q.proposal?.version === q.proposal?.version) return known.el
-    const el = h('div.pub-answer')
-    const a = { el, q, declined: known?.declined ?? new Set<string>(), draw: () => {} }
-    const text = field(`${id}:text`, { rows: 2, placeholder: q.proposal ? 'Anything else to tell the publisher (optional)' : 'Your answer', label: 'Your answer' })
+    if (known && known.binding === key) { known.q = q; return known.el }
+    const el = known?.el ?? h('div.pub-answer')
+    const p = q.binding && q.proposal ? q.proposal : null
+    const a: Pending = { el, q, binding: key, approved: new Set(p ? p.items.map(i => i.key) : []), draw: () => {},
+      ...(known && known.binding !== key && known.binding !== 'words' ? { note: `The proposal changed since you last looked (${known.q.binding?.version ?? 'unbound'} → ${q.binding?.version ?? 'blocked'}): your earlier selection was cleared. Choose again on what is shown now.` } : {}) }
+    const text = field(`${id}:text`, { rows: 2, placeholder: 'Your answer', label: 'Your answer' })
     a.draw = () => {
-      const p = q.proposal
       const place = `ans:${id}`
-      const send = async (decline: string[]) => {
-        if (!host.haveAuthor(place, () => void send(decline))) return
+      const send = async (mode: 'approve-all' | 'decline-all' | 'select' | 'words') => {
+        if (!host.haveAuthor(place, () => void send(mode))) return
+        const b = a.q.binding
         try {
-          const r = await api.publicationAnswer({ workspace: q.workspace, workflow: q.workflow, run: q.run, question: q.question.id, ...(p ? { version: p.version } : {}), decline, ...(text.value.trim() ? { text: text.value.trim() } : {}), author: host.author() })
+          const r = mode === 'words'
+            ? await api.publicationAnswer({ workspace: q.workspace, workflow: q.workflow, run: q.run, question: q.question.id, text: text.value.trim(), author: host.author() })
+            : await api.publicationAnswer({ workspace: q.workspace, workflow: q.workflow, run: q.run, question: q.question.id, mode, version: b!.version, digest: b!.digest, event: b!.event,
+              ...(mode === 'select' ? { approve: p!.items.filter(i => a.approved.has(i.key)).map(i => i.key), decline: p!.items.filter(i => !a.approved.has(i.key)).map(i => i.key) } : {}), author: host.author() })
           values.delete(`${id}:text`)
           el.replaceChildren(h('div.banner.ok', { role: 'status' }, r.message, ' ', h('a', { href: q.href }, 'Open the run')))
           answers.delete(id)
           void host.changed()
         } catch (e) {
-          outcome.set(id, h('div.banner.error', { role: 'alert' }, `Not answered: ${bare(e)}. Your choices and words are kept.`))
+          const msg = bare(e)
+          // Another decision won, or the binding moved on: read again; nothing is resent.
+          const conflict = /scope-answered|stale-proposal|scope-question-retired|already has its scope decision|proposal changed|bound to/.test(msg)
+          outcome.set(id, h('div.banner.error', { role: 'alert' }, `Not answered: ${msg}.${conflict ? ' The page reads the question again; nothing was resent.' : ' Your choice is kept.'}`))
           a.draw()
+          if (conflict) void host.changed()
         }
       }
       const items = p?.items ?? []
-      const declined = items.filter(i => a.declined.has(i.key))
+      const repos = p?.repositories ?? []
+      const declined = items.filter(i => !a.approved.has(i.key))
+      const tick = (k: string, on: boolean) => { if (on) a.approved.add(k); else a.approved.delete(k); a.draw() }
+      const itemEl = (i: (typeof items)[number]) => h('li.pub-item', h('label.pub-line',
+        h('input', { type: 'checkbox', checked: a.approved.has(i.key), onchange: (e: Event) => tick(i.key, (e.target as HTMLInputElement).checked) }),
+        h('span.pub-name', h('code', i.selection.replace(/^\[\[\w+\]\] /, ''))), h('span.small.muted', ` ${i.selection.match(/^\[\[\w+\]\]/)?.[0] ?? ''} adds ${i.adds.length} file${i.adds.length === 1 ? '' : 's'}${i.because ? ` · because ${i.because}` : ''}`)),
+        h('details.small', h('summary', 'Files it adds'), h('ul.pub-paths', i.adds.map(x => h('li', h('code', x))))),
+        h('p.small.muted.d-only', h('code', i.key)))
       put(el,
+        a.note ? h('div.banner.warn', { role: 'status' }, a.note) : null,
         h('details.small.pub-question', h('summary', `The question (${q.question.id}, ${when(q.question.asked)})`), h('p', q.question.text)),
-        p ? [h('p.small', `Proposal ${p.version}: ${items.length} item${items.length === 1 ? '' : 's'} would become public. Untick what should stay local; it is then recorded as kept local by your answer.`),
-          ...['run records', 'node examples', 'workflow examples', 'workflows', 'the rest'].map(g => {
-            const xs = items.filter(i => i.group === g)
-            return xs.length ? h('div.pub-group', h('strong.small', g[0].toUpperCase() + g.slice(1)), h('ul.pub-items', xs.map(i => h('li.pub-item', h('label.pub-line',
-              h('input', { type: 'checkbox', checked: !a.declined.has(i.key), onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) a.declined.delete(i.key); else a.declined.add(i.key); a.draw() } }),
-              h('span.pub-name', h('code', i.selection.replace(/^\[\[\w+\]\] /, ''))), h('span.small.muted', ` adds ${i.adds.length} file${i.adds.length === 1 ? '' : 's'}`)),
-              h('details.small.d-only', h('summary', 'Files'), h('ul.pub-paths', i.adds.map(x => h('li', h('code', x))))))))) : null
-          })] : q.proposalProblem ? h('div.banner.warn', q.proposalProblem) : h('p.small.muted', 'This question has no attached proposal: answer in words, or on the run.'),
-        text, host.authorSlot(place), outcome.get(id) ?? null,
+        p && q.binding ? [h('p.small', `Proposal ${q.binding.version} for ${q.binding.target}: ${items.length} item${items.length === 1 ? '' : 's'} in ${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'} would become public. Choose explicitly; untick an item and choose “Approve selected” to keep it local.`),
+          h('p.small.muted.d-only', `Digest ${q.binding.digest.slice(0, 23)}…, asked at event ${q.binding.event}.`),
+          ...repos.map(r => {
+            const mine = items.filter(i => i.repository === r.id)
+            return mine.length ? h('div.pub-group', h('strong.small', `${r.id}`), h('span.small.muted', ` · source ${r.source_rev.slice(0, 10)}`),
+              ...['run records', 'node examples', 'workflow examples', 'workflows', 'the rest'].map(g => {
+                const xs = mine.filter(i => i.group === g)
+                return xs.length ? h('div', h('span.small', g[0].toUpperCase() + g.slice(1)), h('ul.pub-items', xs.map(itemEl))) : null
+              })) : null
+          })]
+          : q.proposalProblem ? h('div.banner.warn', { role: 'alert' }, `This question cannot be answered here: ${q.proposalProblem}`)
+            : h('p.small.muted', 'This question has no attached proposal: answer in words, or on the run.'),
+        !p && !q.proposalProblem ? text : null, host.authorSlot(place), outcome.get(id) ?? null,
         h('div.row',
-          p ? h('button.primary', { onclick: () => void send(declined.map(i => i.key)) }, declined.length ? `Approve ${items.length - declined.length}, keep ${declined.length} local` : 'Approve all')
-            : h('button.primary', { onclick: () => { if (text.value.trim()) void send([]) } }, 'Send answer'),
+          p ? [h('button.primary', { onclick: () => void send('approve-all') }, `Approve all ${items.length}`),
+            h('button', { disabled: !declined.length || declined.length === items.length, title: 'Approve the ticked items; the unticked ones stay local', onclick: () => void send('select') }, declined.length && declined.length < items.length ? `Approve selected ${items.length - declined.length}, keep ${declined.length} local` : 'Approve selected'),
+            h('button', { onclick: () => void send('decline-all') }, 'Decline all (keep everything local)')]
+            : !q.proposalProblem ? h('button.primary', { onclick: () => { if (text.value.trim()) void send('words') } }, 'Send answer') : null,
           h('a.button.small', { href: q.href }, 'Open the run and the candidate')))
     }
     answers.set(id, a)

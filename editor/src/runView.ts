@@ -572,7 +572,10 @@ export function renderRunView(root: HTMLElement, wsId: string, workflow: string,
       const CHILD: Record<string, string> = { executing: 'child working', stopping: 'child stopping', 'awaiting-person': 'child waiting', 'awaiting-review': 'child awaiting human review', 'awaiting-delegation': 'child waiting', 'awaiting-external': 'child waiting', due: 'child continuing', stopped: 'child paused', interrupted: 'child interrupted', unknown: 'child interrupted', completed: 'child done', cancelled: 'child cancelled', 'handed-back': 'child handed back', 'not-started': 'child queued', idle: 'child queued' }
       const child = d.childNow ? CHILD[d.childNow.situation] ?? `child ${d.childNow.situation}` : d.child ? 'child' : 'request on its way'
       const base = rec.nodes[d.node]?.state === 'waiting' ? 'Waiting' : st.label
-      status[d.node] = { ...st, label: `${base} · ${d.pending.length ? 'news to take up' : d.disposition ? d.disposition.kind : child}`, title: `${st.title}\nDelegation ${d.id} to ${d.target.project}/${d.target.workflow}: ${d.state}${d.child ? `; child ${d.child.workflow}/${d.child.run}` : ''}` }
+      // fixes/stall p1: whose move it really is when it is not the child's.
+      const t = d.pending.length || d.disposition ? undefined : d.transfers?.[0]
+      const moved = t ? (t.actor === 'wfe' ? (t.delivery && !['pending'].includes(t.delivery.outcome) ? `delivery ${t.delivery.outcome}` : 'delivery pending') : t.actor === 'person' ? `asked ${t.who}` : t.why === 'correction-owed' ? 'correction owed' : 'answer owed') : null
+      status[d.node] = { ...st, label: `${base} · ${d.pending.length ? 'news to take up' : d.disposition ? d.disposition.kind : moved ?? child}`, title: `${st.title}\nDelegation ${d.id} to ${d.target.project}/${d.target.workflow}: ${d.state}${d.child ? `; child ${d.child.workflow}/${d.child.run}` : ''}${t ? `\nNext move: ${t.who} — ${t.text}` : ''}` }
     }
     const eff = effectiveOf(rec)
     const sel = selection && eff?.nodes[selection]?.step ? { kind: 'step' as const, id: selection } : selection && rec.nodes[selection] ? { kind: 'node' as const, id: selection } : null

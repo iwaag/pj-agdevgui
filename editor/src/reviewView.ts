@@ -5,7 +5,7 @@
 // with cleanup, changes requested) and resolves links from the host's state
 // each time it reads, never from an old address. Presentations open on
 // their own origins, in their own tabs: nothing served is framed here.
-import { api, ApiError } from './api.ts'
+import { api, ApiError, type NativeChoices } from './api.ts'
 import { h, when } from './dom.ts'
 import type { ViewHandle } from './main.ts'
 import { stillServing, type RoundView, type SubjectView } from '../shared/humanReview.ts'
@@ -14,7 +14,9 @@ const ACTOR_KEY = 'workflow-editor.actor'
 const stored = () => { try { return localStorage.getItem(ACTOR_KEY) ?? '' } catch { return '' } }
 const store = (v: string) => { try { localStorage.setItem(ACTOR_KEY, v) } catch { /* per-viewer convenience only */ } }
 
-const STATUS_WORDS: Record<SubjectView['status'], string> = { available: 'Ready', failed: 'Did not start', 'not-started': 'Not started yet', stopped: 'Stopped after the review', kept: 'Kept serving', handed: 'Still serving for its run' }
+const STATUS_WORDS: Record<SubjectView['status'], string> = { available: 'Ready', failed: 'Did not start', 'not-started': 'Not started yet', stopped: 'Stopped after the review', kept: 'Kept serving', handed: 'Still serving for its run', closed: 'Closed' }
+// fixes/stall p7: how a native window ended, in the person's words.
+const CLOSURE_WORDS: Record<string, string> = { closed: 'you closed the app', stopped: 'stopped by WFE', expired: 'its time ran out', cancelled: 'the run was cancelled', 'session-lost': 'the display session went away', failed: 'it did not open' }
 
 export function renderReviewView(app: HTMLElement, wsId: string, workflow: string, run: string, rv: string): ViewHandle {
   const runHref = `#/ws/${encodeURIComponent(wsId)}/run/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}`
@@ -42,6 +44,9 @@ export function mountReviewRound(body: HTMLElement, wsId: string, workflow: stri
   let busy = false
   let note: { kind: 'ok' | 'error'; text: string } | null = null
   let shown = ''
+  let choices: NativeChoices | null = null
+  const hostSelect = h('select', { 'aria-label': 'Display PC' }) as HTMLSelectElement
+  const hoursInput = h('input', { type: 'number', min: '0.25', step: '0.25', 'aria-label': 'Hours the window may stay open' }) as HTMLInputElement
   const nameInput = h('input', { type: 'text', value: stored(), placeholder: 'Your name', 'aria-label': 'Your name' }) as HTMLInputElement
   const feedback = h('textarea', { rows: 4, placeholder: 'What should change (required to request changes; optional with an approval)' }) as HTMLTextAreaElement
 
@@ -50,6 +55,12 @@ export function mountReviewRound(body: HTMLElement, wsId: string, workflow: stri
       const [one, all] = await Promise.all([api.review(wsId, workflow, run, rv), api.runReviews(wsId, workflow, run)])
       if (gone) return
       round = one.review
+      if (one.native && JSON.stringify(one.native) !== JSON.stringify(choices)) {
+        choices = one.native
+        hostSelect.replaceChildren(...choices.hosts.map(x => h('option', { value: x, selected: x === choices!.defaultHost }, x)))
+        hoursInput.max = String(choices.maxHours)
+        if (!hoursInput.value) hoursInput.value = String(choices.defaultHours)
+      }
       others = all.reviews.filter(x => x.id !== rv)
       // A poll that changed nothing leaves the page (and what is being typed) alone.
       if (JSON.stringify([round, others, note, busy]) !== shown) render()
@@ -78,7 +89,8 @@ export function mountReviewRound(body: HTMLElement, wsId: string, workflow: stri
     if (extra.outcome === 'changes' && !extra.feedback?.trim()) { note = { kind: 'error', text: 'Say what should change: the feedback goes to the agent that continues the work.' }; render(); feedback.focus(); return }
     busy = true; note = null; render()
     try {
-      const r = await api.reviewAct(wsId, workflow, run, rv, action, { by, ...extra, ...(extra.outcome === 'approved' ? { revisions: round.subjects.map(x => x.revision) } : {}), receipt: `review:${rv}:${action}:${extra.outcome ?? ''}:${Date.now()}` })
+      const nativeStart = action === 'start' && round.subjectsNow.some(x => !!x.native) ? { display: hostSelect.value, hours: Number(hoursInput.value) } : {}
+      const r = await api.reviewAct(wsId, workflow, run, rv, action, { by, ...extra, ...nativeStart, ...(extra.outcome === 'approved' ? { revisions: round.subjects.map(x => x.revision) } : {}), receipt: `review:${rv}:${action}:${extra.outcome ?? ''}:${Date.now()}` })
       round = { ...round, ...r.review }
       note = done ? { kind: 'ok', text: done } : null
       if (action === 'decide') feedback.value = ''
@@ -88,7 +100,31 @@ export function mountReviewRound(body: HTMLElement, wsId: string, workflow: stri
     await load()
   }
 
+  // fixes/stall p7: a desktop app: where it is open, until when, who closes it; no link, never "Ready" before its
+  // window acknowledged; a closed one says how it ended and is opened again only by another Start review.
+  function nativeRow(x: SubjectView, r: RoundView) {
+    const n = x.native!
+    const ownerHref = `#/ws/${encodeURIComponent(x.workspace)}/run/${encodeURIComponent(x.workflow)}/${encodeURIComponent(x.run)}`
+    const chip = n.closure && n.state === 'stopping' ? h('span.chip.warn', `Ended — cleanup not verified yet on ${n.worker}`)
+      : n.closure ? h('span.chip.muted', `Closed — ${CLOSURE_WORDS[n.closure.reason] ?? n.closure.reason}`)
+      : x.live ? h('span.chip.ok', `Open on ${n.worker}`)
+        : n.stop ? h('span.chip.warn', n.stop.dispatched ? 'Closing…' : 'Close waiting for the PC')
+          : x.status === 'failed' ? h('span.chip.warn', STATUS_WORDS.failed)
+            : n.state === 'starting' ? h('span.chip.muted', `Opening on ${n.worker}…`) : h('span.chip.muted', STATUS_WORDS[x.status])
+    return h('li.review-subject',
+      h('div.review-subject-head', h('strong', x.title), ' ', h('span.muted.small', `${x.presentation} · desktop app · revision ${x.revision.slice(7, 19)}`)),
+      h('div.small', 'From ', h('a', { href: ownerHref }, `${x.project} / ${x.workflow}/${x.run}`)),
+      h('div.review-subject-state', chip,
+        !n.closure && n.worker ? h('span.muted.small', ` ${n.worker}${n.expires ? ` · until ${when(n.expires)}` : ''}${n.closer ? ` · closes: ${n.closer}` : ''}`) : null,
+        n.closure && r.state === 'reviewing' ? h('span.muted.small', ' — Start review again to open it again') : null),
+      n.evidence.why && !n.closure ? h('p.small.muted', n.evidence.why) : null,
+      x.status === 'failed' && x.detail ? h('p.small.error', x.detail) : null,
+      h('details.small', h('summary', 'Launch it yourself instead'), h('pre.small', n.manual)),
+      x.newer.length ? h('p.small.muted', `Newer in its run (not part of this review): ${x.newer.join(', ')}`) : null)
+  }
+
   function subjectRow(x: SubjectView, r: RoundView) {
+    if (x.native) return nativeRow(x, r)
     const ownerHref = `#/ws/${encodeURIComponent(x.workspace)}/run/${encodeURIComponent(x.workflow)}/${encodeURIComponent(x.run)}`
     const open = x.live && x.url
     return h('li.review-subject',
@@ -109,6 +145,11 @@ export function mountReviewRound(body: HTMLElement, wsId: string, workflow: stri
     const decided = !!r.decision
     const canStart = ['awaiting', 'start-failed', 'reviewing'].includes(r.state)
     const allLive = r.subjectsNow.every(x => x.live)
+    const hasNative = r.subjectsNow.some(x => !!x.native)
+    // fixes/stall p7: the display PC and lifetime this Start review authorizes, shown beside the button.
+    const nativePick = hasNative && canStart ? (choices && choices.hosts.length && !choices.paused
+      ? h('span.small', ' Opens on ', hostSelect, ' for ', hoursInput, ` h (at most ${choices.maxHours} h). Closing the app is not an approval.`)
+      : h('span.small.error', choices?.paused ? ' Desktop apps are paused on this installation; launch it yourself below.' : ' No display PC is set up for desktop apps; launch it yourself below.')) : null
     const head = embedded ? h('div.review-head.embedded', h(`span.chip.review-state.${r.state}`, r.text), h('span.muted.small', ` ${r.id} · prepared by ${r.prepared.by} at ${when(r.prepared.at)}${r.reviewer ? ` · for ${r.reviewer}` : ''} · `), h('a.small', { href: reviewHref(r.id) }, 'on its own page'))
       : h('div.card.review-head',
       h('h1', 'Human review'),
@@ -118,7 +159,8 @@ export function mountReviewRound(body: HTMLElement, wsId: string, workflow: stri
     const summary = h('section.card', step(1, 'What was done, what to check'), h('p.review-summary', r.summary))
     const subjects = h('section.card', h('div.card-head', step(2, `Look at it (${r.subjects.length})`),
       canStart ? h('button.primary', { disabled: busy || r.state === 'starting', onclick: () => act('start', {}, 'Started: every page answered or says why not.') }, r.state === 'reviewing' ? (allLive ? 'Start review again' : 'Start review again (a page stopped)') : 'Start review') : null,
-      r.state === 'starting' ? h('span.muted', 'Starting every page…') : null),
+      nativePick,
+      r.state === 'starting' ? h('span.muted', hasNative ? 'Opening every page and app…' : 'Starting every page…') : null),
       h('ul.review-subjects', r.subjectsNow.map(x => subjectRow(x, r))),
       r.state === 'awaiting' ? h('p.small.muted', 'Nothing is served until you start the review: one button starts every page. Starting is not an approval.') : null)
     const decide = !decided && r.state !== 'cancelled' ? h('section.card', step(3, 'Your decision: approve, or say what should change'),

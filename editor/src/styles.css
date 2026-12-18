@@ -1876,3 +1876,8 @@ html[data-display="simple"] .place-name { font-size: 20px; }
 .catalog-att-video { max-height: 200px; }
 .catalog-att-text { margin: 0; max-width: 100%; max-height: 8.5em; overflow: hidden; white-space: pre-wrap; font-size: 12px; flex: 1 1 260px; }
 .catalog-compose.dropping { outline: 2px dashed var(--accent, #4a7); outline-offset: 2px; }
+
+/* ch-0012 p4: a worker transfer in the run's focus. */
+.focus-transfer { margin: .4rem 0; padding: .35rem .6rem; border-left: 3px solid var(--warn, #b7791f); }
+.focus-transfer.muted { border-left-color: var(--line, #ccc); }
+.focus-transfer p { margin: .15rem 0; }

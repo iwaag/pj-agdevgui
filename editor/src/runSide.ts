@@ -17,7 +17,7 @@
 // the data it is given and asks the view to act.
 import type { RunOpResponse, RunResponse } from '../shared/api.ts'
 import { assessmentWords, effectiveOf, expectationStates, holderOf, isOpen, knowledgeHistory, questionState, runKey, situation, type Because, type ExpectationState, type Question, type RunRecord } from '../shared/run.ts'
-import { requestFrom, runLevel } from '../shared/run.ts'
+import { activeTransfer, lastClosedTransfer, requestFrom, runLevel, transferProgress } from '../shared/run.ts'
 import { expectationBadge } from './nodeMeaning.ts'
 import { knowledgeSelectionBlock, nodeDecisions, runDecisionsBlock } from './knowledgeUi.ts'
 import { api, type KnowledgeDecisions } from './api.ts'
@@ -603,7 +603,7 @@ export class RunSide {
       const dl = d.delegView?.delegations.find(x => x.id === (w.on as { delegation: string }).delegation)
       kind = 'delegated'
       head = st.text
-      lead = dl?.pending.length ? 'The delegated run asked or delivered something; this run continues when the executor takes it up.' : dl?.child ? h('span', `Its child ${dl.child.workflow}/${dl.child.run} is ${childWords(dl.childNow?.situation)}. `, h('a', { href: `#/ws/${encodeURIComponent(dl.child.workspace)}/run/${encodeURIComponent(dl.child.workflow)}/${encodeURIComponent(dl.child.run)}` }, 'Open the child run'), '.') : 'The request is on its way: WFE creates the child run.'
+      lead = dl?.transfers?.length && !dl.pending.length ? `${dl.transfers[0].who}: ${dl.transfers[0].text}. ` : dl?.pending.length ? 'The delegated run asked or delivered something; this run continues when the executor takes it up.' : dl?.child ? h('span', `Its child ${dl.child.workflow}/${dl.child.run} is ${childWords(dl.childNow?.situation)}. `, h('a', { href: `#/ws/${encodeURIComponent(dl.child.workspace)}/run/${encodeURIComponent(dl.child.workflow)}/${encodeURIComponent(dl.child.run)}` }, 'Open the child run'), '.') : 'The request is on its way: WFE creates the child run.'
     }
     else if (st.state === 'waiting') { kind = 'waiting'; head = st.text; lead = st.waits.map(x => `${x.text}: ${x.condition}.`).join(' ') }
     else { kind = 'idle'; head = st.state === 'idle' ? 'Waiting for the executor' : st.text; lead = ex.ready.length ? `Ready to start: ${ex.ready.map(name).join(', ')}.` : 'Nothing is running and nothing is ready.' }
@@ -619,6 +619,16 @@ export class RunSide {
     const serviceNow = new Set(ex.waiting.flatMap(w => 'external' in w.on && isServiceRef(w.on.external) ? [w.on.external] : []))
     const serviceRefs = [...new Set([...serviceNow, ...rec.history.flatMap(e => e.op === 'node.wait' && typeof (e as { external?: string }).external === 'string' && /^service:/.test((e as { external: string }).external) ? [(e as { external: string }).external] : [])])]
     if (serviceRefs.length) blocks.push(h('p.small.focus-service', { dataset: { key: 'service-waits' } }, serviceNow.size ? 'Scheduled work waits on ' : 'Its schedule, waits and timeline are kept by ', ...serviceRefs.flatMap((r, i) => [i ? ', ' : '', serviceRefLink(r, /^service:/.test(r) ? `${r.slice(8).split('/').slice(0, 2).join('/')}: open its view` : undefined) ?? r]), '.'))
+    // ch-0012 p4: a worker transfer — where the work is going, its phase and age, the last confirmed effect, what it
+    // waits for and who moves next (the same words as run show); once closed, a compact outcome.
+    const tr = activeTransfer(rec) ?? lastClosedTransfer(rec)
+    if (tr) {
+      const pr = transferProgress(rec, tr)
+      blocks.push(h(`div.small.focus-transfer${pr.open ? '' : '.muted'}`, { dataset: { key: 'transfer' } },
+        h('p', h('strong', `Transfer ${pr.id}`), ` ${pr.node}: ${pr.from} → ${pr.to} — `, h(`span.chip.${pr.open ? 'warn' : pr.phase === 'taken-up' ? 'ok' : 'muted'}`, pr.phase), pr.since ? h('span', ` since ${when(pr.since)}`) : h('span.muted', ' (phase start not recorded)')),
+        pr.open ? h('p', `Last confirmed: ${pr.confirmed}. Waits for: ${pr.blocker}.`) : h('p', `${pr.confirmed}${tr.closed && tr.phase !== 'taken-up' ? ` — ${tr.closed.reason}` : ''}.`),
+        pr.open ? h('p.muted', `Next: ${pr.next}; wakes on ${pr.trigger}.`) : null))
+    }
     // The one-click review, while it is served (p7); otherwise what became of it.
     if (!d.rev && kind !== 'humanreview') blocks.push(this.reviewLink(rec, kind))
     // improve_wfnode p1: unresolved examples, and expectations short of met, beside the result.
@@ -950,27 +960,63 @@ export class RunSide {
       // The external output it confirms (project_migration p6): its digest and download.
       q.output ? h('p.small', 'Confirms output ', h('strong', q.output.id), h('span.d-only', ` (${q.output.digest.slice(7, 19)})`), ' — ', this.data.shown?.shares?.outputs[q.output.id]?.url ? h('a', { href: this.data.shown.shares.outputs[q.output.id].url!, target: '_blank', rel: 'noopener' }, 'open the files ↗') : h('span.muted', `${this.data.shown?.shares?.outputs[q.output.id]?.state ?? 'not reachable'} on this host`)) : null,
       q.document ? h('p.small', 'About ', doc ? fileLink(`${this.data.shown!.dir}/${doc.name}`, q.document.path.split('/').pop()!) : h('code', q.document.path), doc ? '' : ' (not in the run folder now)') : null,
-      ...q.answers.map((a, i) => h('div.answer', { dataset: { key: `a:${i}` } }, h('span.muted.small.d-only', `Answer ${i}${q.takenUp?.answer === i ? ' — taken up' : ''} · from ${a.from}${a.by !== a.from ? `, recorded by ${a.by}` : ''} via ${a.via} · ${when(a.at)}`), h('div', a.text))),
+      // fixes/stall p3: a question bound to a scope proposal: its exact items, and the one decision that settles it.
+      q.scope ? h('p.small', `Scope proposal ${q.scope.version} for ${q.scope.target}: ${q.scope.keys.length} item${q.scope.keys.length === 1 ? '' : 's'}${q.scope.origin ? ` (the publisher's ${q.scope.origin.run}#${q.scope.origin.question}, relayed to you)` : ''}.`, h('span.muted.d-only', ` Digest ${q.scope.digest.slice(0, 23)}…, event ${q.scope.event}.`)) : null,
+      ...q.answers.map((a, i) => h('div.answer', { dataset: { key: `a:${i}` } }, h('span.muted.small.d-only', `Answer ${i}${q.takenUp?.answer === i ? ' — taken up' : ''} · from ${a.from}${a.by !== a.from ? `, recorded by ${a.by}` : ''} via ${a.via} · ${when(a.at)}`),
+        a.scope ? h('div', h('strong', a.scope.mode === 'approve-all' ? 'Approved all' : a.scope.mode === 'decline-all' ? 'Declined all' : `Approved ${a.scope.approve.length}, kept ${a.scope.decline.length} local`), ` — decided by ${a.scope.decider} (${a.scope.authority.kind}), transmitted by ${a.scope.transmitter}`,
+          a.scope.decline.length && a.scope.approve.length ? h('ul.small', ...a.scope.approve.map(k => h('li', '✓ ', h('code', k))), ...a.scope.decline.map(k => h('li', '✗ ', h('code', k)))) : null)
+          : h('div', a.text))),
       q.takenUp ? h('p.small.ok-text', `Taken up by ${q.takenUp.by} ${ago(q.takenUp.at)}.`) : null,
       q.withdrawn ? h('p.small', `Withdrawn by ${q.withdrawn.by}: ${q.withdrawn.reason}`) : null,
       // Recorded and waiting for the executor: said apart from a failed
       // submission (which stays in the form, with its text and the reason).
       st === 'answered' ? h('p.small.receipt.recorded', icon('check', 'icon tiny'), h('span', h('strong', 'Recorded'), ` ${ago(q.answers.at(-1)!.at)}. Waiting for ${rec.executor.name} to take it up${this.hosted() ? ' — its continuation is queued on this host' : ' — tell it where you work with it'}. Nothing more is needed from you here.`)) : null)
     const open = this.answerable(rec, q)
-    if (open && !item.form) item.form = this.answerForm(q.id, q.handBack)
+    if (open && !item.form) item.form = q.scope ? this.scopeForm(q) : this.answerForm(q.id, q.handBack)
     const f = item.form
     // An answered question offers another answer on request; an open one always.
-    const wantForm = open && (st === 'open' || item.showForm || !!f?.draft.kept)
-    if (open && st === 'answered' && !wantForm) { if (!item.another.isConnected) item.root.append(item.another) } else item.another.remove()
+    // fixes/stall p3: one decision stands on a scope-bound question: no second answer is offered.
+    const wantForm = open && (st === 'open' || (!q.scope && (item.showForm || !!f?.draft.kept)))
+    if (open && st === 'answered' && !wantForm && !q.scope) { if (!item.another.isConnected) item.root.append(item.another) } else item.another.remove()
     if (!f) return
     if (wantForm) {
       if (!f.root.isConnected) item.root.append(f.root)
-      setText(f.button, st === 'answered' ? 'Record another answer' : 'Record answer')
+      if (!q.scope) setText(f.button, st === 'answered' ? 'Record another answer' : 'Record answer')
       f.draft.set(null, !this.frozen)
     } else if (f.draft.kept) {
       if (!f.root.isConnected) item.root.append(f.root)
       f.draft.set(`${q.withdrawn ? 'The question was withdrawn' : rec.cancelled ? 'The run is cancelled' : q.takenUp ? 'The answer was taken up' : 'The question is closed'}: nothing more can be recorded here. Your text is kept, not sent.`)
     } else f.root.remove()
+  }
+
+  // fixes/stall p3: a scope-bound question takes one explicit choice on its binding; words are not offered.
+  private scopeForm(q: Question) {
+    const b = q.scope!
+    const approved = new Set(b.keys)
+    const status = h('p.small.status')
+    const list = h('ul.pub-items')
+    const button = h('button.primary', `Approve all ${b.keys.length}`)
+    const select = h('button', 'Approve selected')
+    const decline = h('button', 'Decline all (keep everything local)')
+    const draw = () => {
+      list.replaceChildren(...b.keys.map(k => h('li', h('label', h('input', { type: 'checkbox', checked: approved.has(k), onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) approved.add(k); else approved.delete(k); draw() } }), ' ', h('code', k)))))
+      const kept = b.keys.length - approved.size
+      setText(select, kept && kept < b.keys.length ? `Approve selected ${approved.size}, keep ${kept} local` : 'Approve selected')
+      ;(select as HTMLButtonElement).disabled = !kept || kept === b.keys.length
+    }
+    const choose = (mode: 'approve-all' | 'decline-all' | 'select') => {
+      const rec = this.data.shown?.record
+      const now = rec?.questions[q.id]
+      if (!rec || !now || !this.answerable(rec, now) || now.scope?.digest !== b.digest || now.scope?.event !== b.event) { this.act.notice('error', `${q.id} can no longer be answered with this choice: read the run again.`); return }
+      const scope = { mode, version: b.version, digest: b.digest, event: b.event, ...(mode === 'select' ? { approve: b.keys.filter(k => approved.has(k)), decline: b.keys.filter(k => !approved.has(k)) } : {}) }
+      void this.act.record({ op: 'question.answer', question: q.id, text: '', scope } as never, () => `Your decision on ${q.id} is recorded (${mode}).${b.origin ? ' The agent that asked relays it to the publisher.' : ''}`)
+    }
+    button.addEventListener('click', () => choose('approve-all'))
+    select.addEventListener('click', () => choose('select'))
+    decline.addEventListener('click', () => choose('decline-all'))
+    draw()
+    const draft = new Owned(h('textarea', { hidden: true })).controls(button)
+    return { root: h('div.answer-form', h('p.small', 'Untick what should stay local, then choose. Your choice is recorded as yours; words are not read for it.'), list, h('div.row.tight', button, select, decline), status, draft.status), draft, button }
   }
 
   private answerForm(id: string, handBack?: { project: string; workflow: string }) {
@@ -1082,12 +1128,14 @@ export class RunSide {
       const decided = rec.decisions.filter(d => d.confirmation?.presentation?.id === p.id)
       return h(`div.presentation.p-${p.state}`, { dataset: { presentation: p.id, key: `p:${p.id}` } },
         h('div.q-head', h('strong', p.id), chip(STATE[p.state] ?? 'pending', p.state), h('span.muted.small', ` ${p.title} · from ${p.node} · revision ${p.revision.slice(7, 19)} · ${p.files.length} files`)),
-        v?.live ? h('p.small', h('a.button.small-btn', { href: v.url!, target: '_blank', rel: 'noopener' }, 'Open the presentation ↗'), h('span.muted', ` ${v.url}${v.local ? ' (this host)' : ''}`))
+        // fixes/stall p7: a desktop app has no link: where it is open (or how it closed), and how to launch it by hand.
+        v?.native ? h('p.small', ...(() => { const o = v.native.opening; return o ? (o.closure && o.state === 'stopping' ? [`Desktop app · ended on ${o.worker}; cleanup not verified yet (${o.closure.detail})`] : o.closure ? [`Desktop app · closed on ${o.worker} ${ago(o.closure.at)}: ${o.closure.reason} (${o.closure.detail})`] : [v.live ? `Desktop app · open on ${o.worker}` : `Desktop app · ${o.state} on ${o.worker}`, h('span.muted', ` until ${o.expires}; closes: ${o.closer ?? '?'}${o.stop ? `; stop ${o.stop.dispatched ? 'delivered, not verified yet' : 'waiting for the PC'} (${o.stop.reason})` : ''}${o.evidence.why ? `; ${o.evidence.why}` : ''}`)]) : [`Desktop app (${v.native.platform}) · never opened; a human review opens it on a display PC`] })(), h('details', h('summary', 'Launch it yourself'), h('pre.small', v.native.manual)))
+        : v?.live ? h('p.small', h('a.button.small-btn', { href: v.url!, target: '_blank', rel: 'noopener' }, 'Open the presentation ↗'), h('span.muted', ` ${v.url}${v.local ? ' (this host)' : ''}`))
           : h('p.small.muted', isOpen(p) ? `Recorded ${p.state}, not served now${v?.observed ? `: ${v.observed.detail}` : ''}.` : p.state === 'stopped' ? `Stopped${p.last ? ` ${ago(p.last.at)}` : ''}: no longer served. ${p.last?.detail ?? ''}` : p.state === 'failed' ? `The last start failed: ${p.last?.detail ?? ''}` : 'Not served yet.'),
         asked.length ? h('p.small', `Asked about in ${asked.map(q => `${q.id} (${questionState(q)})`).join(', ')}${decided.length ? `; result ${decided.map(d => d.decision).join(', ')} from ${decided.map(d => d.confirmation!.question).join(', ')}` : ''}.`) : null,
         rev ? null : h('div.row.tight',
-          !finished && !v?.live ? h('button', { title: 'Serve this revision again on this host', dataset: { action: 'present-start', presentation: p.id } }, p.state === 'registered' ? 'Start' : 'Start again') : null,
-          isOpen(p) || v?.live ? h('button', { title: 'Stop the run\'s own instance and verify it is gone', dataset: { action: 'present-stop', presentation: p.id } }, p.state === 'stop-failed' ? 'Retry stop' : 'Stop') : null))
+          !finished && !v?.live && !v?.native ? h('button', { title: 'Serve this revision again on this host', dataset: { action: 'present-start', presentation: p.id } }, p.state === 'registered' ? 'Start' : 'Start again') : null,
+          isOpen(p) || v?.live || (v?.native?.opening && !v.native.opening.closure) ? h('button', { title: v?.native ? 'Close the app on its display PC and verify it ended' : 'Stop the run\'s own instance and verify it is gone', dataset: { action: 'present-stop', presentation: p.id } }, p.state === 'stop-failed' ? 'Retry stop' : v?.native ? 'Close the app' : 'Stop') : null))
     }))
   }
 
@@ -1201,7 +1249,11 @@ export class RunSide {
   private delegationCard(d: DelegationView, compact: boolean): HTMLElement {
     const childHref = d.child?.instance ? d.child.url ?? null : d.child ? `#/ws/${encodeURIComponent(d.child.workspace)}/run/${encodeURIComponent(d.child.workflow)}/${encodeURIComponent(d.child.run)}` : null
     const linkRow = [childHref ? h('a', { href: childHref }, 'child run view') : null].filter(Boolean)
-    const next = d.closed ? 'nobody (closed)' : d.disposition ? 'nobody (judged)' : d.state === 'correcting' ? `the child: it was returned its result for correction and adds the work (${d.childNow ? childWords(d.childNow.situation) : 'its record cannot be read here'})` : d.pending.length ? `${d.requester}: take up ${d.pending.map(n => `#${n}`).join(', ')}` : d.childNow?.waiting.length ? `the child: ${d.childNow.waiting.map(w => `${w.node} waits for ${w.holder}`).join('; ')}` : d.child ? `the child (${d.childNow?.situation ?? 'its record cannot be read here'})` : 'the delivery of the request'
+    // fixes/stall p1: a delivery WFE owes, a correction this run owes or a person asked comes first; the child's
+    // own waits never stand for them (otherwise the card read "the child: <node> waits for <agent>" while the
+    // parent's answer was stuck in delivery).
+    const t = d.closed || d.disposition || d.pending.length ? undefined : d.transfers?.[0]
+    const next = t ? `${t.who}: ${t.text}${t.delivery && t.delivery.outcome !== 'pending' ? ` — ${t.delivery.outcome}${t.delivery.code ? ` (${t.delivery.code})` : ''}${t.delivery.attempts ? `, ${t.delivery.attempts} attempt${t.delivery.attempts === 1 ? '' : 's'}` : ''}${t.delivery.firstBlocked ? `, since ${t.delivery.firstBlocked.replace(/\.\d{3}Z$/, 'Z')}` : ''}` : ''}` : d.closed ? 'nobody (closed)' : d.disposition ? 'nobody (judged)' : d.state === 'correcting' ? `the child: it was returned its result for correction and adds the work (${d.childNow ? childWords(d.childNow.situation) : 'its record cannot be read here'})` : d.pending.length ? `${d.requester}: take up ${d.pending.map(n => `#${n}`).join(', ')}` : d.childNow?.waiting.length ? `the child: ${d.childNow.waiting.map(w => `${w.node} waits for ${w.holder}`).join('; ')}` : d.child ? `the child (${d.childNow?.situation ?? 'its record cannot be read here'})` : 'the delivery of the request'
     const result = [...d.events].reverse().find(e => e.type === 'completed')?.manifest
     const questions = d.events.filter(e => e.type === 'question')
     return h('div.delegation', { dataset: { key: `dl:${d.id}`, delegation: d.id, state: d.state } },
@@ -1212,9 +1264,11 @@ export class RunSide {
       ...(d.link?.waiting ?? []).map(w => h('p.small.warn-text', `Waiting: ${w}`)),
       result?.remote ? h('p.small', h('span.muted', 'Work: '), `${result.remote.repository ?? 'repository unknown'} @ ${result.remote.commit?.slice(0, 12) ?? 'commit unknown'} (${result.remote.published === true ? 'published' : result.remote.published === false ? 'not published' : 'publication unknown'}${result.remote.integrated ? ', integrated there' : ''})`) : null,
       d.shared ? h('p.small', h('span.muted', 'Shared workflow: '), `the child ran ${d.shared.child.id} r${d.shared.child.revision} (catalog ${d.shared.child.catalog.slice(0, 12)}${d.shared.child.source ? `, read from ${d.shared.child.source.repository}` : ''}); here it is ${d.shared.here ? `r${d.shared.here.revision} (catalog ${d.shared.here.catalog.slice(0, 12)})${d.shared.here.revision === d.shared.child.revision ? ', the same revision' : ''}` : 'not a shared workflow of this installation'}`) : null,
-      h('p.small', d.child ? `Child: ${d.child.project} ${d.child.workflow}/${d.child.run}${d.childNow ? ` — ${childWords(d.childNow.situation)}` : ''}` : 'No child yet: the request is being delivered to that workflow\'s channel.'),
+      h('p.small', d.child ? `Child: ${d.child.project} ${d.child.workflow}/${d.child.run}${d.childNow ? ` — ${childWords(d.childNow.situation)}` : ''}` : 'No child yet: WFE is delivering the request (it creates the child run).'),
       linkRow.length ? h('p.small.dl-links', ...linkRow.flatMap((l, i) => (i ? [' · ', l!] : [l!]))) : null,
-      h('p.small', h('span.muted', 'Next move: '), next),
+      h(`p.small${t && t.actor !== 'person' ? '.warn-text' : ''}`, h('span.muted', 'Next move: '), next),
+      // What became of each item this run sent: only those not simply applied.
+      ...(d.items ?? []).filter(o => o.outcome !== 'applied').map(o => h(`p.small${o.outcome === 'refused' || o.outcome === 'exhausted' ? '.warn-text' : ''}`, h('span.muted', `${o.item.replace(':', ' ')}: `), `${o.outcome}${o.code ? ` (${o.code})` : ''}${o.attempts ? `, ${o.attempts} attempt${o.attempts === 1 ? '' : 's'}` : ''}${o.firstBlocked ? ` since ${o.firstBlocked.replace(/\.\d{3}Z$/, 'Z')}` : ''}${o.blocker ? `, behind ${o.blocker.item}` : ''} — next: ${o.next}`)),
       compact ? null : h('p.small.muted', `Requested by ${d.requester}${d.onBehalfOf ? ` for ${d.onBehalfOf}` : ''}; the child's result is accepted by ${d.accepts === 'parent' ? 'this run\'s agent' : 'the person'}.${d.predecessor ? ` Replaces ${d.predecessor}.` : ''}`),
       questions.length ? h('ul.small.dl-questions', ...questions.map(q => h('li', `${q.question}${q.confirms ? ' (confirm the result)' : q.plan ? ' (agree the plan)' : ''}: ${q.text}`, q.takenUp ? h('span.muted', ` — taken up; ${d.answers.filter(x => x.question === q.question).map(x => `answered “${x.text.slice(0, 80)}” (${x.from})`).join('; ') || 'not answered yet'}`) : h('span.warn-text', ' — not taken up yet')))) : null,
       result ? h('div.small.dl-result', h('span.muted', `Result (${result.digest.slice(7, 19)}): `), result.outcome || result.execution, result.decision ? h('span.muted', ` · the child's decision: ${result.decision.decision} by ${result.decision.by}`) : null,

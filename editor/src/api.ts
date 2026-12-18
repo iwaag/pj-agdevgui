@@ -61,7 +61,20 @@ export interface PresentationView {
   id: string; title: string; node: string; revision: string; state: string; instance: string | null
   url: string | null; local: boolean; live: boolean; files: number
   observed: { alive: boolean; identity: boolean; detail: string; instance: string; port: number; pid: number | null; state: string } | null
+  // fixes/stall p7: a desktop app opened as a window on a display PC (no link), or launched by hand.
+  kind?: 'web' | 'native'
+  native?: { platform: string; launch: string | null; requires: string[]; opening: NativeOpeningView | null; manual: string } | null
 }
+// fixes/stall p7 (server/present.ts NativeView): one opening of a native presentation, as recorded beside the
+// display worker's latest evidence.
+export interface NativeOpeningView {
+  instance: string; worker: string; launch: string; receipt: string; state: string; requestedBy: string | null; closer: string | null; expires: string | null
+  review: string | null; ready: string | null; stop: { reason: string; at: string; dispatched: string | null } | null; startDispatched: string | null
+  closure: { at: string; reason: string; detail: string; launch: string } | null
+  evidence: { state: string | null; ready: boolean; workerAgeSeconds: number | null; scanAt: string | null; fresh: boolean; why: string | null }
+}
+// What a Start review of native subjects may choose (the review route's `native`).
+export interface NativeChoices { hosts: string[]; defaultHost: string | null; defaultHours: number; maxHours: number; paused: boolean }
 
 // The result of inspecting or applying an adjustment (p7, server/runs.ts adjustRun).
 export interface AdjustView {
@@ -219,7 +232,8 @@ export const api = {
   publicationKeepLocal: (o: { project: string; repository?: string; path: string; revision?: string; note?: string; author: string }) => call<{ ok: boolean; duplicate: boolean; message: string; request: PublicationRequest }>('POST', 'api/catalog/publication/keep-local', o),
   publicationWithdraw: (o: { project: string; id: string; reason: string; author: string }) => call<{ ok: boolean; message: string }>('POST', 'api/catalog/publication/withdraw', o),
   publicationPropose: (o: { project: string; items: string[]; note?: string; revision?: string; author: string }) => call<{ ok: boolean; duplicate: boolean; message: string; request: PublicationRequest }>('POST', 'api/catalog/publication/propose', o),
-  publicationAnswer: (o: { workspace: string; workflow: string; run: string; question: string; version?: string; decline: string[]; text?: string; author: string }) => call<{ ok: boolean; duplicate: boolean; message: string }>('POST', 'api/catalog/publication/answer', o),
+  // fixes/stall p3: one structured choice on the question's binding (version, digest and event as shown), or words on an ordinary question.
+  publicationAnswer: (o: { workspace: string; workflow: string; run: string; question: string; mode?: 'approve-all' | 'decline-all' | 'select'; version?: string; digest?: string; event?: number; approve?: string[]; decline?: string[]; text?: string; author: string }) => call<{ ok: boolean; duplicate: boolean; message: string; decision?: import('../shared/scopeChoice.ts').ScopeDecisionRecord | null }>('POST', 'api/catalog/publication/answer', o),
   catalogRuleShare: (id: string, share: 'never' | 'default', author: string) => call<CatalogChange>('POST', 'api/catalog/rules/share', { id, share, author }),
   // user_catalog p8: OK / No on a statement on disclosure or the default licence; asking the publisher; what waits (the navigation's count).
   catalogDisclosureAnswer: (suggestion: string, n: number | 'licence', agree: boolean, author: string) => call<{ message: string }>('POST', 'api/catalog/links/disclosure', { suggestion, n, agree, author }),
@@ -302,9 +316,11 @@ export const api = {
   runPresentations: (id: string, workflow: string, run: string, signal?: AbortSignal) => call<{ presentations: PresentationView[] }>('GET', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/presentations`, undefined, [], signal),
   // p17 (docs/reviews.md): human review rounds of a run, and the person's operations on one.
   runReviews: (id: string, workflow: string, run: string, signal?: AbortSignal) => call<{ reviews: RoundView[] }>('GET', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/reviews`, undefined, [], signal),
-  review: (id: string, workflow: string, run: string, rv: string, signal?: AbortSignal) => call<{ review: RoundView; run: { project: string; workflow: string; run: string; seq: number } }>('GET', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/reviews/${encodeURIComponent(rv)}`, undefined, [], signal),
-  reviewAct: (id: string, workflow: string, run: string, rv: string, action: 'start' | 'decide' | 'cleanup', body: { by: string; outcome?: 'approved' | 'changes'; feedback?: string; revisions?: string[]; receipt?: string }) => call<{ ok: boolean; review: RoundView }>('POST', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/reviews/${encodeURIComponent(rv)}/${action}`, body),
+  review: (id: string, workflow: string, run: string, rv: string, signal?: AbortSignal) => call<{ review: RoundView; run: { project: string; workflow: string; run: string; seq: number }; native?: NativeChoices }>('GET', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/reviews/${encodeURIComponent(rv)}`, undefined, [], signal),
+  reviewAct: (id: string, workflow: string, run: string, rv: string, action: 'start' | 'decide' | 'cleanup', body: { by: string; outcome?: 'approved' | 'changes'; feedback?: string; revisions?: string[]; receipt?: string; display?: string; hours?: number }) => call<{ ok: boolean; review: RoundView }>('POST', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/reviews/${encodeURIComponent(rv)}/${action}`, body),
   presentation: (id: string, workflow: string, run: string, p: string, action: 'start' | 'stop', by: string) => call<{ ok: boolean }>('POST', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/presentations/${encodeURIComponent(p)}/${action}`, { by }),
+  // fixes/stall p7: open a native presentation as a window on a display PC, for a stated lifetime.
+  presentationOpen: (id: string, workflow: string, run: string, p: string, body: { by: string; display: string; hours: number; receipt: string }) => call<{ ok: boolean; reused: boolean; native: NativeOpeningView }>('POST', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/presentations/${encodeURIComponent(p)}/open`, body),
   // A full check of an input set's or output's bytes (project_migration p6).
   verifyShared: (id: string, workflow: string, run: string, setId: string, by: string) => call<{ ok: boolean; status: string; detail: string }>('POST', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/verify`, { id: setId, by }),
   adjustRun: (id: string, workflow: string, run: string, body: { text: string; reason: string; by: string; dryRun: boolean; expectRevision?: string; expectSeq?: number }) => call<AdjustView>('POST', `${ws(id)}/runs/${encodeURIComponent(workflow)}/${encodeURIComponent(run)}/adjust`, body, [422]),
@@ -390,8 +406,12 @@ export interface DelegationView {
   childNow: { situation: string; execution: string; seq: number; waiting: { node: string; holder: string }[]; decisions: number; hold?: string | null; status?: import('../shared/status.ts').RunStatus } | null
   // general_workflow p3: the shared workflow a remote child ran, and this installation's present revision of it.
   shared?: { child: { id: string; revision: number; catalog: string; source?: { repository: string } }; here: { revision: number; catalog: string } | null }
+  // fixes/stall p1: who acts next on what is not simply the child's (with the delivery journal's facts), and what
+  // became of each item this run sent (applied, refused, pending, retrying …).
+  transfers?: import('../shared/status.ts').StatusTransfer[]
+  items?: { item: string; receipt: string; outcome: string; code?: string | null; correction?: boolean; childSeq?: number | null; reason?: string | null; attempts?: number; firstBlocked?: string | null; nextRetry?: string | null; blocker?: { item: string; code: string | null; since: string | null } | null; next: string; relay: string | null }[]
 }
-export interface DelegationsView { ref: string; delegations: DelegationView[]; parent: null | { delegation: string; parent: { project: string; workflow: string; run: string; node: string }; accepts: string; workspace: string | null } }
+export interface DelegationsView { ref: string; delegations: DelegationView[]; staleRelays?: { question: string; delegation: string; childQuestion: string; why: string }[]; parent: null | { delegation: string; parent: { project: string; workflow: string; run: string; node: string }; accepts: string; workspace: string | null } }
 export interface IoEntryView { attempt: string; line: number; entries: { line: number; kind: string; head: string; body?: string }[] }
 
 // Scoped context (p13, p14; server/contextView.ts).
